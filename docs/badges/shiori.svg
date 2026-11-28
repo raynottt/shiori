@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="108" viewBox="0 0 440 108" role="img" aria-label="SHIORI — A quiet archive for game mods">
+  <rect width="440" height="108" rx="12" fill="#111416"/>
+  <rect x="13" y="13" width="82" height="82" rx="8" fill="#202528" stroke="#B84636" stroke-width="1.5"/>
+  <path d="M22 22h64v64H22z" fill="none" stroke="#353B3C" stroke-width="1"/>
+  <text x="54" y="70" text-anchor="middle" font-family="Noto Sans JP, Yu Gothic, Meiryo, sans-serif" font-size="43" font-weight="600" fill="#D6CCB9">蔵</text>
+  <rect x="83" y="82" width="7" height="7" rx="1" fill="#B84636"/>
+  <text x="116" y="52" font-family="Segoe UI, Arial, sans-serif" font-size="34" font-weight="800" letter-spacing="5" fill="#D6CCB9">SHIORI</text>
+  <text x="118" y="75" font-family="Segoe UI, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="2" fill="#B84636">A QUIET ARCHIVE FOR GAME MODS</text>
+  <path d="M116 86h294" stroke="#353B3C" stroke-width="1"/>
+</svg>

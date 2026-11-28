@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="32" viewBox="0 0 144 32" role="img" aria-label="Windows 10 and 11 target">
+  <rect width="144" height="32" rx="7" fill="#202528" stroke="#465052"/>
+  <path d="M8 10l8-1v7H8zm10-1l8-1v8h-8zM8 18h8v7l-8-1zm10 0h8v8l-8-1z" fill="#D6CCB9"/>
+  <text x="35" y="20.5" font-family="Segoe UI,Arial" font-size="9.9" font-weight="700" letter-spacing=".2" fill="#D6CCB9">WINDOWS 10 / 11</text>
+</svg>

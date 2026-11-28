@@ -1,1 +1,46 @@
+# Rust build output
 /target/
+
+# Local runtime data and user-selected storage
+/data/
+/storage/
+/SHIORI_STORAGE/
+/user-data/
+
+# SQLite runtime sidecar files
+*.sqlite-wal
+*.sqlite-shm
+*.db-wal
+*.db-shm
+
+# Local logs and diagnostics
+/logs/
+*.log
+*.dmp
+*.stackdump
+*.profraw
+*.gcda
+*.gcno
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Editors and IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Operating system metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.old

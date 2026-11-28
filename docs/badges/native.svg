@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="132" height="32" viewBox="0 0 132 32" role="img" aria-label="Native desktop">
+  <rect width="132" height="32" rx="7" fill="#202528" stroke="#465052"/>
+  <rect x="7" y="7" width="18" height="14" rx="2" fill="none" stroke="#D6CCB9" stroke-width="1.4"/>
+  <path d="M13 25h6m-3-4v4" stroke="#B84636" stroke-width="1.5"/>
+  <text x="34" y="20.5" font-family="Segoe UI,Arial" font-size="10.2" font-weight="700" letter-spacing=".2" fill="#D6CCB9">NATIVE DESKTOP</text>
+</svg>

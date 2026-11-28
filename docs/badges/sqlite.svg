@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="132" height="32" viewBox="0 0 132 32" role="img" aria-label="SQLite catalog">
+  <rect width="132" height="32" rx="7" fill="#202528" stroke="#465052"/>
+  <ellipse cx="16" cy="11" rx="8" ry="3" fill="none" stroke="#D6CCB9" stroke-width="1.3"/>
+  <path d="M8 11v9c0 1.7 3.6 3 8 3s8-1.3 8-3v-9" fill="none" stroke="#D6CCB9" stroke-width="1.3"/>
+  <path d="M8 15c0 1.7 3.6 3 8 3s8-1.3 8-3" fill="none" stroke="#B84636"/>
+  <text x="34" y="20.5" font-family="Segoe UI,Arial" font-size="10.1" font-weight="700" letter-spacing=".2" fill="#D6CCB9">SQLITE CATALOG</text>
+</svg>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="132" height="32" viewBox="0 0 132 32" role="img" aria-label="Glow renderer">
+  <rect width="132" height="32" rx="7" fill="#202528" stroke="#465052"/>
+  <circle cx="17" cy="16" r="8" fill="none" stroke="#B84636" stroke-width="1.6"/>
+  <circle cx="17" cy="16" r="3" fill="#D6CCB9"/>
+  <text x="34" y="20.5" font-family="Segoe UI,Arial" font-size="10.3" font-weight="700" letter-spacing=".3" fill="#D6CCB9">GLOW RENDERER</text>
+</svg>

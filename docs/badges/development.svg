@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="168" height="32" viewBox="0 0 168 32" role="img" aria-label="In development">
+  <rect width="168" height="32" rx="7" fill="#512923" stroke="#8c3c31"/>
+  <rect x="6" y="6" width="22" height="20" rx="5" fill="#B84636"/>
+  <text x="17" y="19.5" text-anchor="middle" font-family="Segoe UI,Arial" font-size="7.5" font-weight="800" fill="#fff">DEV</text>
+  <text x="36" y="20.5" font-family="Segoe UI,Arial" font-size="10.1" font-weight="700" letter-spacing=".2" fill="#f4ece7">IN DEVELOPMENT</text>
+</svg>
