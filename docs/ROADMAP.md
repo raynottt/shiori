@@ -1,6 +1,6 @@
 # SHIORI Implementation Roadmap
 
-**Status:** Staged plan; Prompt 03 foundation source added, but not yet build-validated  
+**Status:** Prompt 04 theme system added at source level; Cargo validation and GUI verification remain outstanding  
 **Updated:** 2026-11-28  
 **Related:** [Architecture](ARCHITECTURE.md) · [Database schema](DATABASE_SCHEMA.md) · [Storage](STORAGE_DESIGN.md) · [Performance plan](PERFORMANCE_PLAN.md) · [Dependency audit](DEPENDENCY_AUDIT.md)
 
@@ -64,6 +64,8 @@ The database may define stored-asset metadata and relationships before Stage 10,
 **Performance:** Record release-build startup, private working set, total working set, private bytes and idle CPU separately. Do not claim the 65 MiB target without a real Windows measurement.
 
 ## 4. Stage 1 — Semantic design system
+
+**Status:** Source implementation added in Prompt 04; compile/test and visual acceptance remain outstanding.
 
 **Goal:** Replace bootstrap colors with the approved semantic theme architecture.
 
@@ -233,4 +235,4 @@ The design is documented in STORAGE_DESIGN.md. Deferring this implementation doe
 
 Prompt 02 established the architecture. Prompt 03 added the native application source foundation and this report, but the available execution environment did not contain Cargo/rustc, so Cargo validation, lockfile generation and GUI launch remain outstanding.
 
-The next product stage is Stage 1 — the semantic design system. First, complete Stage 0 toolchain validation and commit the Cargo-generated Cargo.lock. The physical asset storage engine remains Stage 10.
+Prompt 04 has added the six-theme semantic design system at source level. Stage 0 and Stage 1 compile/test/GUI validation remain outstanding because Cargo and a graphical runtime were unavailable. The next product stage is Stage 2 — application shell, navigation and reusable UI components. The physical asset storage engine remains Stage 10.

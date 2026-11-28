@@ -1,93 +1,122 @@
 use eframe::egui::{self, Align, Layout, RichText, Stroke};
 
-use super::style;
+use crate::theme::{design::DESIGN, theme_definition, ThemeId};
 
-pub(crate) fn show(ui: &mut egui::Ui) {
+use super::style::panel_frame;
+
+/// Renders the existing foundation shell and returns whether its theme changed.
+pub(crate) fn show(ui: &mut egui::Ui, selected_theme: &mut ThemeId) -> bool {
+    let previous_theme = *selected_theme;
+    let active_theme = theme_definition(*selected_theme);
+    let colors = &active_theme.colors;
+
     egui::Panel::top("top_toolbar")
-        .exact_size(48.0)
+        .exact_size(DESIGN.layout.toolbar_height)
         .resizable(false)
-        .frame(panel_frame(style::IRON))
+        .frame(panel_frame(active_theme, colors.surface))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.add_space(8.0);
+                ui.add_space(DESIGN.spacing.sm);
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     ui.label(
                         RichText::new("SHIORI")
-                            .size(16.0)
+                            .size(DESIGN.typography.title)
                             .strong()
-                            .color(style::WASHI),
+                            .color(colors.text_primary),
                     );
-                    ui.add_space(10.0);
+                    ui.add_space(DESIGN.spacing.sm);
                     ui.separator();
                     ui.label(
                         RichText::new("LIBRARY")
-                            .size(11.0)
+                            .size(DESIGN.typography.caption)
                             .strong()
-                            .color(style::MUTED_TEXT),
+                            .color(colors.text_muted),
                     );
+                });
+
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    egui::ComboBox::from_label("THEME")
+                        .selected_text(theme_definition(*selected_theme).name)
+                        .show_ui(ui, |ui| {
+                            for theme_id in ThemeId::ALL {
+                                ui.selectable_value(
+                                    selected_theme,
+                                    theme_id,
+                                    theme_definition(theme_id).name,
+                                );
+                            }
+                        });
                 });
             });
         });
 
     egui::Panel::left("navigation")
-        .exact_size(168.0)
+        .exact_size(DESIGN.layout.sidebar_width)
         .resizable(false)
-        .frame(panel_frame(style::IRON))
+        .frame(panel_frame(active_theme, colors.surface))
         .show(ui, |ui| {
-            ui.add_space(10.0);
+            ui.add_space(DESIGN.spacing.sm);
             ui.label(
                 RichText::new("NAVIGATION")
-                    .size(10.0)
+                    .size(DESIGN.typography.caption)
                     .strong()
-                    .color(style::MUTED_TEXT),
+                    .color(colors.text_muted),
             );
-            ui.add_space(14.0);
+            ui.add_space(DESIGN.spacing.md);
 
-            ui.label(RichText::new("Library").strong().color(style::VERMILION));
-            ui.add_space(8.0);
-            ui.label(RichText::new("Games").color(style::WASHI));
-            ui.add_space(8.0);
-            ui.label(RichText::new("Collections").color(style::WASHI));
-            ui.add_space(8.0);
-            ui.label(RichText::new("Storage").color(style::WASHI));
+            egui::Frame::new()
+                .fill(colors.selection)
+                .stroke(Stroke::new(1.0, colors.focus))
+                .corner_radius(egui::CornerRadius::same(DESIGN.radii.compact_card))
+                .inner_margin(egui::Margin::same(DESIGN.spacing.sm as i8))
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new("Library")
+                            .strong()
+                            .color(colors.selection_foreground),
+                    );
+                });
+
+            ui.add_space(DESIGN.spacing.sm);
+            ui.label(RichText::new("Games").color(colors.text_primary));
+            ui.add_space(DESIGN.spacing.sm);
+            ui.label(RichText::new("Collections").color(colors.text_primary));
+            ui.add_space(DESIGN.spacing.sm);
+            ui.label(RichText::new("Storage").color(colors.text_primary));
         });
 
     egui::Panel::right("inspector")
-        .default_size(256.0)
-        .min_size(220.0)
-        .max_size(340.0)
+        .default_size(DESIGN.layout.inspector_default_width)
+        .min_size(DESIGN.layout.inspector_min_width)
+        .max_size(DESIGN.layout.inspector_max_width)
         .resizable(true)
-        .frame(panel_frame(style::IRON))
+        .frame(panel_frame(active_theme, colors.surface))
         .show(ui, |ui| {
-            ui.add_space(8.0);
-            ui.heading(RichText::new("Inspector").color(style::WASHI));
+            ui.add_space(DESIGN.spacing.sm);
+            ui.heading(RichText::new("Inspector").color(colors.text_primary));
             ui.separator();
-            ui.add_space(4.0);
+            ui.add_space(DESIGN.spacing.xs);
             ui.label(
                 RichText::new("Select an item to view its details.")
-                    .color(style::MUTED_TEXT),
+                    .color(colors.text_secondary),
             );
         });
 
     egui::CentralPanel::default()
-        .frame(panel_frame(style::INK))
+        .frame(panel_frame(active_theme, colors.background))
         .show(ui, |ui| {
-            ui.add_space(20.0);
+            ui.add_space(DESIGN.spacing.xl);
             ui.heading(
                 RichText::new("Library")
-                    .size(22.0)
-                    .color(style::WASHI),
+                    .size(DESIGN.typography.heading)
+                    .color(colors.text_primary),
             );
-            ui.add_space(8.0);
+            ui.add_space(DESIGN.spacing.sm);
             ui.label(
                 RichText::new("Application foundation is running.")
-                    .color(style::MUTED_TEXT),
+                    .color(colors.text_secondary),
             );
         });
-}
 
-fn panel_frame(fill: egui::Color32) -> egui::Frame {
-    egui::Frame::new()
-        .fill(fill)
-        .stroke(Stroke::new(1.0, style::ASH))
+    *selected_theme != previous_theme
 }

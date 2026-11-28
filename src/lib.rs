@@ -3,6 +3,7 @@
 //! Minimal application foundation for SHIORI.
 
 pub mod app;
+pub mod theme;
 pub mod ui;
 
 /// Native application and window name.
