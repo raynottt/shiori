@@ -11,6 +11,6 @@ impl ShioriApp {
 
 impl eframe::App for ShioriApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        crate::ui::shell::show(ui.ctx());
+        crate::ui::shell::show(ui);
     }
 }
