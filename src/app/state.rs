@@ -1,9 +1,9 @@
 use eframe::egui;
 
-pub(crate) struct ShioriApp;
+pub struct ShioriApp;
 
 impl ShioriApp {
-    pub(crate) fn new(creation_context: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(creation_context: &eframe::CreationContext<'_>) -> Self {
         crate::ui::style::apply_bootstrap_style(&creation_context.egui_ctx);
         Self
     }
