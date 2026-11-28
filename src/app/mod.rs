@@ -1,3 +1,3 @@
 mod state;
 
-pub(crate) use state::ShioriApp;
+pub use state::ShioriApp;
