@@ -2,12 +2,12 @@ use eframe::egui::{self, Align, Layout, RichText, Stroke};
 
 use super::style;
 
-pub(crate) fn show(context: &egui::Context) {
+pub(crate) fn show(ui: &mut egui::Ui) {
     egui::Panel::top("top_toolbar")
         .exact_size(48.0)
         .resizable(false)
         .frame(panel_frame(style::IRON))
-        .show(context, |ui| {
+        .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.add_space(8.0);
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -33,7 +33,7 @@ pub(crate) fn show(context: &egui::Context) {
         .exact_size(168.0)
         .resizable(false)
         .frame(panel_frame(style::IRON))
-        .show(context, |ui| {
+        .show(ui, |ui| {
             ui.add_space(10.0);
             ui.label(
                 RichText::new("NAVIGATION")
@@ -58,7 +58,7 @@ pub(crate) fn show(context: &egui::Context) {
         .max_size(340.0)
         .resizable(true)
         .frame(panel_frame(style::IRON))
-        .show(context, |ui| {
+        .show(ui, |ui| {
             ui.add_space(8.0);
             ui.heading(RichText::new("Inspector").color(style::WASHI));
             ui.separator();
@@ -71,7 +71,7 @@ pub(crate) fn show(context: &egui::Context) {
 
     egui::CentralPanel::default()
         .frame(panel_frame(style::INK))
-        .show(context, |ui| {
+        .show(ui, |ui| {
             ui.add_space(20.0);
             ui.heading(
                 RichText::new("Library")
