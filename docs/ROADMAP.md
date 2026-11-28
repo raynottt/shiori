@@ -1,198 +1,236 @@
 # SHIORI Implementation Roadmap
 
-**Status:** Proposed staged plan; no implementation stages completed  
+**Status:** Staged plan; Prompt 03 foundation source added, but not yet build-validated  
+**Updated:** 2026-11-28  
 **Related:** [Architecture](ARCHITECTURE.md) · [Database schema](DATABASE_SCHEMA.md) · [Storage](STORAGE_DESIGN.md) · [Performance plan](PERFORMANCE_PLAN.md) · [Dependency audit](DEPENDENCY_AUDIT.md)
 
-## 1. Rules
+## 1. Planning rules
 
-This is a greenfield plan. The audit found no source code, Cargo manifest, tests or existing implementation. The documentation commit is not Stage 0.
+The repository began empty. Prompt 02 established the architecture and storage design; Prompt 03 adds only the native application foundation. The six original design documents remain authoritative for architecture decisions.
 
-Each stage must be independently reviewable and validated. Do not implement later-stage features prematurely. Keep stable Rust, eframe, egui, explicit glow and SQLite. Justify every new dependency in DEPENDENCY_AUDIT.md.
+Each stage must be independently reviewable and validated. Do not implement later-stage features prematurely. Keep stable Rust, eframe, egui, explicit glow and SQLite. Justify every dependency in DEPENDENCY_AUDIT.md.
+
+**Important scheduling decision:** The physical filesystem storage engine is intentionally scheduled for **Stage 10**. Its architecture is already selected and documented in STORAGE_DESIGN.md; it is not a prerequisite for early UI, domain, database or catalog work. Do not interpret the existence of the storage design as permission to implement it during earlier stages. SQLite metadata persistence is a separate concern and may be implemented earlier.
 
 ## 2. Stage dependency map
 
 | Stage | Goal | Dependencies |
 |---|---|---|
 | 0 | Minimal Rust + eframe + egui + glow foundation | None |
-| 1 | Domain IDs and SQLite schema/migrations | 0 |
-| 2 | Content-addressed storage and recoverable import | 1 |
-| 3 | Bounded tasks and UI communication | 1, 2 |
-| 4 | Semantic themes and three-zone shell | 0 |
-| 5 | Game, collection and paginated library | 1, 3, 4 |
-| 6 | Inspector, tags, sources and file actions | 2, 3, 4, 5 |
-| 7 | Lazy images and bounded thumbnail/texture cache | 3, 6 |
-| 8 | Optional official metadata providers | 6 |
-| 9 | Reliability and performance hardening | 1–8 |
+| 1 | Semantic design system and six themes | 0 |
+| 2 | Application shell, navigation and reusable UI components | 0, 1 |
+| 3 | Domain model and in-memory application workflows | 0, 2 |
+| 4 | SQLite metadata schema, migrations and database access | 3 |
+| 5 | Game profiles and collection management | 4 |
+| 6 | Mod catalog entries, tags, source references and inspector | 4, 5 |
+| 7 | Search, filters, sorting, pagination and large-list behavior | 5, 6 |
+| 8 | Optional external metadata providers and Windows shell actions | 6, 7 |
+| 9 | Catalog reliability, testing, packaging and performance hardening | 0–8 |
+| 10 | Physical asset storage engine and import/recovery pipeline | 4, 6, 9 |
+| 11 | Lazy image previews and thumbnail/texture cache | 10 |
+
+The database may define stored-asset metadata and relationships before Stage 10, but no physical file store, import pipeline, hashing, relocation, recovery scanner or deletion engine is to be implemented before Stage 10.
 
 ## 3. Stage 0 — Native application foundation
 
-**Goal:** Smallest working native SHIORI executable.
+**Goal:** Smallest native SHIORI executable and initial three-zone shell.
 
-**Scope:** Cargo package, stable toolchain, eframe/egui with explicit glow, verify wgpu absent, minimal main.rs/lib.rs, native window, gitignore and concise build instructions.
+**Scope:** Cargo package, stable toolchain, eframe/egui with explicitly selected glow, verify that wgpu is absent from the resolved graph, native window, small application/library boundaries and concise build instructions. A minimal presentational UI shell is permitted.
 
-**Expected files:** Cargo.toml, Cargo.lock, rust-toolchain.toml, .gitignore, README.md, src/main.rs, src/lib.rs.
+**Expected files:**
 
-**Acceptance:** Builds on Windows 10/11 x64 with stable Rust; opens native window; glow is explicit; wgpu is absent from resolved graph; no database/storage/network feature.
+- Cargo.toml
+- Cargo.lock
+- rust-toolchain.toml
+- .gitignore
+- README.md
+- src/main.rs
+- src/lib.rs
+- Minimal app/ui modules needed by the shell
+- docs/FOUNDATION_REPORT.md
 
-**Tests/checks:** cargo fmt --check, cargo check, cargo test, cargo tree -e features; Windows release build.
+**Acceptance:**
 
-**Performance:** Record empty-window startup, release binary size, idle CPU and initial private working set. This is a baseline, not proof of budget compliance.
+- Builds on Windows 10/11 x64 with stable Rust.
+- Opens a native window titled SHIORI.
+- Uses glow explicitly in the native options.
+- eframe defaults are disabled where needed; wgpu/egui-wgpu are absent from the resolved feature tree.
+- Initial size is approximately 1280 × 800 logical points; minimum approximately 900 × 600.
+- Shows the basic left navigation, central workspace and right inspector.
+- No database, physical storage, file import, workers, network, image pipeline or six-theme system.
 
-## 4. Stage 1 — Domain and SQLite foundation
+**Checks:** cargo fmt --check, cargo check, cargo test, cargo tree -e features and cargo build --release. Launch and visually inspect the executable when a graphical desktop is available.
 
-**Goal:** Executable catalog schema and invariants.
+**Performance:** Record release-build startup, private working set, total working set, private bytes and idle CPU separately. Do not claim the 65 MiB target without a real Windows measurement.
 
-**Scope:** Typed IDs, core domain values, initial versioned migration, SQLite connection owner/PRAGMAs, migration runner and basic game/collection/mod/tag/asset metadata queries. Enforce same-game collection membership with composite foreign keys.
+## 4. Stage 1 — Semantic design system
 
-**Expected files:** src/domain/, src/database/, migrations/001_initial_schema.sql and database tests.
+**Goal:** Replace bootstrap colors with the approved semantic theme architecture.
+
+**Scope:** Shared token structure, six static themes (Japanese Archive, Ink Mono, Warm Washi, Iron Forge, Midnight Indigo and Moss Archive), contrast review, selected-theme setting contract and consistent widget visuals.
 
 **Depends on:** Stage 0.
 
-**Acceptance:** Database initializes and records schema version; repeated migration is safe; foreign keys are enabled; cross-game membership is rejected by SQLite; transactions roll back; no physical file operations yet.
+**Acceptance:** Every theme defines every required semantic token; Japanese Archive is default; components do not scatter color literals; keyboard focus and disabled/error/selected states are legible.
 
-**Tests:** Migration, FK, unique/index and rollback tests; EXPLAIN QUERY PLAN for list queries.
+**Tests/review:** Theme completeness tests, color/token validation, manual contrast and focus review.
 
-**Performance:** Generated database with 5,000 mods and realistic relationships. Measure indexed page query latency and cache configuration.
+**Performance:** No image assets or background workers are required. Theme switching should update styles without rebuilding large application state.
 
-## 5. Stage 2 — Content-addressed storage and import journal
+## 5. Stage 2 — Shell, navigation and UI components
 
-**Goal:** Safe deduplicated file import without whole-file allocation.
+**Goal:** Turn the initial shell into a consistent navigation framework without introducing product data persistence.
 
-**Scope:** User-selected root validation, deterministic BLAKE3 paths, streaming copy/hash, staging/finalization, stored asset metadata, mod-asset links, import journal, idempotent recovery and missing-file reporting.
+**Scope:** Sidebar navigation state, top toolbar layout, central workspace routing, inspector visibility/layout, reusable compact rows/labels/buttons and narrow-window behavior.
 
-**Expected files:** src/storage/, src/import/, storage integration tests and migration if needed.
+**Depends on:** Stages 0 and 1.
 
-**Depends on:** Stage 1.
+**Acceptance:** Navigation changes screens predictably; no inert controls; selected state is clear; the layout remains usable at minimum window size.
 
-**Acceptance:** Identical content creates one canonical object; multiple mods can reference it; interrupted imports recover; files are never read wholly into memory; mod/collection deletion never removes physical files.
+**Tests/review:** UI state tests where practical, keyboard navigation and resize inspection.
 
-**Tests:** Temporary-directory integration tests, duplicate import, failure injection at each transition, cancellation and recovery.
+**Performance:** No per-frame I/O, unnecessary allocations or continuous repainting.
 
-**Performance:** Hash throughput, peak buffer memory, unique/duplicate import latency and queue behavior.
+## 6. Stage 3 — Domain model and in-memory workflows
 
-## 6. Stage 3 — Bounded workers and communication
+**Goal:** Establish catalog concepts and use-case boundaries before persistence.
 
-**Goal:** Slow operations do not block UI.
+**Scope:** Typed IDs/value types and validation for games, collections, mods and tags; application selection/navigation state; small in-memory test fixtures; explicit command/result boundaries where useful.
 
-**Scope:** Database worker owning its connection, bounded filesystem worker, typed messages, operation IDs, progress/cancellation, back-pressure, graceful stop/join and repaint notification on meaningful completion.
+**Depends on:** Stages 0 and 2.
 
-**Expected files:** src/tasks/, app command/event types and worker tests.
+**Acceptance:** Domain has no egui dependency; invalid same-game collection membership is rejected by domain/application validation; UI owns only display state and IDs; no physical asset APIs are introduced.
 
-**Depends on:** Stages 1 and 2.
+**Tests:** Domain validation, collection relationship rules, identifier and state-transition tests.
 
-**Acceptance:** UI does not hash, perform slow filesystem work or network requests; worker count and queues are bounded; idle workers block; cancellation is safe; failures reach app state; shutdown leaves imports recoverable.
+**Performance:** Keep entities compact and avoid large cloned collections. No worker pool is needed solely for in-memory state.
 
-**Tests:** Queue saturation, cancellation boundaries, worker errors, shutdown with queued work and interrupted import.
+## 7. Stage 4 — SQLite metadata foundation
 
-**Performance:** Thread count, queue occupancy, idle CPU, buffer retention and UI responsiveness.
+**Goal:** Persist catalog metadata independently of physical file storage.
 
-## 7. Stage 4 — Theme system and application shell
+**Scope:** Initial migration, SQLite connection owner, PRAGMA configuration, transaction/query layer, settings persistence and database tests. The schema may include stored-asset metadata/relationship tables as designed, but Stage 4 does not create or manipulate physical objects.
 
-**Goal:** SHIORI visual system and navigation composition.
+**Depends on:** Stage 3.
 
-**Scope:** Shared semantic token structure; Japanese Archive, Ink Mono, Warm Washi, Iron Forge, Midnight Indigo and Moss Archive; Japanese Archive default; theme persistence; compact sidebar, toolbar, center and inspector layout.
+**Acceptance:** Migrations are versioned and transactional; foreign keys are enforced; same-game membership is protected by composite constraints; rollback works; SQL stays outside UI widgets.
 
-**Expected files:** src/theme/, src/ui/, small app state changes and optional licensed assets.
+**Tests:** Migration, FK, transaction, unique/index and query-plan tests.
 
-**Depends on:** Stage 0. Can proceed alongside data foundation.
+**Performance:** Start with one database worker/connection; fetch compact pages on state changes; measure realistic query latency.
 
-**Acceptance:** Six complete themes; no arbitrary component color constants; theme survives restart; three-zone layout works; focus/hover/selected/disabled/error states are legible.
+## 8. Stage 5 — Game and collection management
 
-**Tests:** Theme completeness and serialization; manual keyboard, resize and contrast review.
+**Goal:** Build useful game-profile and collection catalog workflows.
 
-**Performance:** No decorative image decoding; avoid unnecessary repaint and per-frame allocations; measure shell baseline.
+**Scope:** Create/edit/archive game profiles; create/rename/reorder collections; collection membership operations; database-backed lists and counts.
 
-## 8. Stage 5 — Library browsing and organization
+**Depends on:** Stage 4.
 
-**Goal:** Games, collections and mods are navigable.
+**Acceptance:** Data persists across restart; multiple collections per game; deleting a collection preserves game and unrelated catalog data; operations have explicit errors.
 
-**Scope:** Create/edit games and collections; collection membership; mod summaries; search/sort/filter; keyset pagination and row virtualization; selection by stable IDs.
+**Tests:** CRUD, unique names, foreign keys, ordering and transaction tests.
 
-**Expected files:** database query modules, services, UI screens/panels and tests.
+**Performance:** Do not load all game/collection records without need; keep summaries compact.
 
-**Depends on:** Stages 1, 3 and 4.
+## 9. Stage 6 — Mod catalog and inspector
 
-**Acceptance:** Changes persist; same-game invariant holds; mods appear in multiple collections; deterministic search/filter/sort; no full-table load; no SQL in render loop.
+**Goal:** Organize catalogued mods without implementing physical file storage.
 
-**Tests:** Membership, pagination, sort/filter/search and service/database integration.
+**Scope:** Mod entries, descriptions, authors/versions, external source references, tags, collection membership and inspector presentation. Any asset references at this stage are metadata concepts only; actual importing, hashing or file movement remains deferred.
 
-**Performance:** 5,000+ mod fixture; page query and interaction latency, allocations and private working set.
+**Depends on:** Stages 4 and 5.
 
-## 9. Stage 6 — Inspector and local actions
+**Acceptance:** A mod may belong to multiple collections for its game; manual fields persist; source URL validation is explicit; deleting catalog relationships does not imply file deletion.
 
-**Goal:** Detailed catalog information and file interactions.
+**Tests:** Mod CRUD, tags, source validation and cross-collection membership.
 
-**Scope:** Description/author/version/source, tags, asset associations and original names; inspector on selection change; open source in default browser; reveal stored file/folder in Explorer; explicit unlink/remove workflows.
+**Performance:** Load inspector detail on selection change. Avoid large per-frame record collections.
 
-**Expected files:** services, database queries, inspector UI and Windows platform integration.
+## 10. Stage 7 — Search and large-list behavior
 
-**Depends on:** Stages 2–5.
+**Goal:** Make the catalog usable with thousands of entries.
 
-**Acceptance:** Correct selected mod details; manual metadata persists; URL errors reported; missing storage is actionable; file reveal uses validated managed paths; no implicit physical deletion.
+**Scope:** Search, filters, sort modes, keyset pagination, egui row virtualization and stable ordering.
 
-**Tests:** Metadata persistence, URL handling, shell integration, asset link/unlink and unavailable-drive behavior.
+**Depends on:** Stages 5 and 6.
 
-**Performance:** Fetch details only on selection change; do not prefetch every description.
+**Acceptance:** 5,000+ synthetic mod summaries browse without loading the entire library; pagination/filter state is deterministic; query results use appropriate indexes.
 
-## 10. Stage 7 — Image and thumbnail pipeline
+**Tests:** Search/filter/sort/pagination and query-plan tests.
 
-**Goal:** Previews with bounded CPU/GPU resource use.
+**Performance:** Measure page latency, frame responsiveness, allocations and private working set.
 
-**Scope:** Choose decoder/formats; dimension/pixel/decode limits; lazy requests; thumbnail generation and disk cache; bounded LRU CPU cache; bounded texture cache/eviction; cancellation.
+## 11. Stage 8 — Optional provider and platform integration
 
-**Expected files:** Image worker, cache/storage code and UI image components.
+**Goal:** Add carefully isolated conveniences without making online services mandatory.
 
-**Depends on:** Stages 3 and 6.
+**Scope:** Explicit metadata retrieval from selected official APIs, rate limits, provider provenance, manual metadata precedence, open source in default browser and Windows reveal/open actions for paths that already exist.
 
-**Acceptance:** Visible/selected previews only; corrupt/oversized images fail safely; decoded memory bounded; cache eviction tested; unused textures released; UI never blocked.
+**Depends on:** Stages 6 and 7.
 
-**Tests:** Malformed image, excessive dimensions, cancellation, repeated selection, eviction and cache versioning.
+**Acceptance:** Offline catalog remains functional; provider errors do not erase manual data; no scraping that violates service terms; URL and shell failures are surfaced.
 
-**Performance:** Decode peak memory, thumbnail latency, CPU cache bytes and GPU texture allocation separately.
+**Tests:** Provider response mapping, failure/rate-limit/offline behavior, URL validation and Windows shell integration.
 
-## 11. Stage 8 — Optional metadata providers
+**Performance:** Network actions are explicit and off the UI thread. No periodic polling or unbounded requests.
 
-**Goal:** Opt-in external metadata without online dependency.
+## 12. Stage 9 — Catalog reliability and pre-storage hardening
 
-**Scope:** Select a concrete official provider/API; auth settings if required; explicit fetch/refresh; rate limiting; provenance and manual-field precedence; offline/failure behavior.
+**Goal:** Harden the catalog application before the physical storage engine is introduced.
 
-**Expected files:** src/metadata/, provider tests and settings UI; add only justified network dependency.
+**Scope:** Database backup/restore, migration upgrade tests, corruption/error UX, keyboard and resize review, packaging, benchmark fixtures, Windows memory/CPU baselines and architectural review.
 
-**Depends on:** Stage 6.
+**Depends on:** Stages 0–8.
 
-**Acceptance:** Core works offline; no automatic upload or background refresh; API terms/rate limits respected; errors do not erase manual metadata; credentials are not stored in mod metadata/logs.
+**Acceptance:** Catalog backup can be restored and verified; failures are reported; catalog operations preserve user data; Windows release package launches; performance measurements are recorded honestly.
 
-**Tests:** Mapping, malformed response, rate limit, offline/auth failure and manual-field preservation.
+**Tests:** Full cargo fmt/check/test, migration/backup integration tests, UI regression checks and benchmark scenario for the existing catalog.
 
-**Performance:** No polling; bound response sizes and concurrency.
+**Performance:** Record idle ≤65 MiB, typical ≤90 MiB and active catalog ≤120 MiB against private working set. Report total working set and private bytes separately.
 
-## 12. Stage 9 — Reliability and performance hardening
+## 13. Stage 10 — Physical asset storage engine
 
-**Goal:** Evidence-based data safety and performance.
+**Goal:** Implement the already-selected local asset storage architecture.
 
-**Scope:** Database backup/restore; import crash recovery failure injection; integrity report and explicit cleanup; relocation if prioritized; Windows release packaging; benchmark fixture and measurement scripts; idle CPU/RAM profiling; allocation review.
+**Scope:** User-selected storage root, BLAKE3 streaming hashing, content-addressed object paths, staging/finalization, duplicate detection, stored-asset records, mod-to-asset association, import journal, recovery, verification, relocation and explicit safe deletion.
 
-**Expected files:** Integration/performance tests, docs/performance/ results, backup/recovery modules and packaging configuration.
+**Depends on:** Stages 4, 6 and 9.
 
-**Depends on:** Functional stages 1–8.
+**Acceptance:** Identical content is stored once; multiple catalog entries can reference the same object; interrupted operations recover idempotently; large files are streamed; missing/corrupt assets are reported; collection/mod deletion never automatically deletes files; unused file cleanup requires explicit confirmation.
 
-**Acceptance:** Backup restores and verifies; interrupted imports recover idempotently; unknown/referenced files are not automatically deleted; workers shut down cleanly; Windows release metrics recorded; misses documented honestly; checks/tests pass.
+**Tests:** Large streaming files, duplicate import, crash/failure injection at every transition, cancellation, storage-unavailable, path safety, recovery idempotence, hash verification and deletion reference checks.
 
-**Tests:** cargo fmt --check, cargo check, cargo test, Windows release build, integration stress and reproducible resource measurements.
+**Performance:** One bounded filesystem worker initially, fixed-size buffers, queue back-pressure and measured multi-gigabyte hashing/import behavior.
 
-**Performance:** Compare idle ≤65 MiB, typical ≤90 MiB and active collections ≤120 MiB against private working set; report working set/private bytes separately. No compliance claim without measurement.
+The design is documented in STORAGE_DESIGN.md. Deferring this implementation does not reopen the selected architecture unless implementation evidence identifies a concrete correctness problem.
 
-## 13. Definition of done for every stage
+## 14. Stage 11 — Image previews and thumbnail pipeline
 
-- Scope matches the stage; no premature later-stage features.
-- Relevant tests/checks actually run and results recorded.
-- Errors are surfaced and user data preserved.
-- Performance implications and unmeasured assumptions documented.
-- New dependencies justified in DEPENDENCY_AUDIT.md.
-- Architecture documents updated when decisions change.
+**Goal:** Add local image previews after stored files can be resolved safely.
 
-## 14. Current status and next task
+**Scope:** Restricted image decoder/formats, size/pixel limits, lazy decode, thumbnail disk cache, bounded CPU cache and evictable egui texture handles.
 
-At audit time the remote repository was empty. No implementation stage has been completed. These documents establish the design baseline only.
+**Depends on:** Stages 6 and 10.
 
-The next implementation task is Stage 0: a minimal stable-Rust native window using eframe/egui with explicitly selected glow. Do not combine SQLite, storage, image handling or the complete UI into that first implementation.
+**Acceptance:** Corrupt/oversized images fail safely; only visible/selected images load; CPU and GPU cache retention is bounded and measurable.
+
+**Tests:** Invalid image, excessive dimensions, repeated previews, eviction and cache-version tests.
+
+**Performance:** Measure decode peak memory, thumbnail latency and texture allocation separately from process private working set.
+
+## 15. Definition of done for every stage
+
+- Scope matches the stage; do not implement later-stage functionality early.
+- Relevant tests and checks were actually executed and results recorded.
+- Errors are surfaced; data is preserved.
+- Performance implications and unmeasured assumptions are documented.
+- New dependencies are justified in DEPENDENCY_AUDIT.md.
+- Architecture documents are updated only when decisions change.
+- Do not claim a build, runtime launch or resource target without evidence.
+
+## 16. Current status and next task
+
+Prompt 02 established the architecture. Prompt 03 added the native application source foundation and this report, but the available execution environment did not contain Cargo/rustc, so Cargo validation, lockfile generation and GUI launch remain outstanding.
+
+The next product stage is Stage 1 — the semantic design system. First, complete Stage 0 toolchain validation and commit the Cargo-generated Cargo.lock. The physical asset storage engine remains Stage 10.
