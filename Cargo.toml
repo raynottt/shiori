@@ -1,0 +1,23 @@
+[package]
+name = "shiori"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+description = "A local-first desktop archive for game modifications"
+
+[dependencies]
+eframe = {
+    version = "=0.37.0",
+    default-features = false,
+    features = ["default_fonts", "glow"],
+}
+
+# Keep Linux development builds usable on X11 without enabling Linux
+# window-system features in the Windows-targeted dependency graph.
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = {
+    version = "=0.37.0",
+    default-features = false,
+    features = ["x11"],
+}
