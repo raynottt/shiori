@@ -149,12 +149,12 @@ Underlying rusqlite errors are retained for constraint, open, busy, corruption, 
 
 ## 10. Tests added
 
-The change authors 18 new Rust tests:
+The change authors 19 new Rust tests:
 
 - Migration: fresh initialization, repeat/idempotent initialization, partial DDL/version rollback on deliberate failure, data preservation through an additive test upgrade, future schema version rejection (4).
 - Connection and type layer: effective PRAGMAs, in-memory behavior, busy timeout, invalid timeout bounds, timestamp conversion (5).
 - Repository integration: CRUD, bounded/deterministic order, missing parents, case-insensitive uniqueness, same-game membership, duplicate membership, delete semantics, tag normalization/display behavior, settings upsert and reopen, metadata-only assets/import journal, query boundaries and missing records (8).
-- Raw SQL integrity: digest length/state constraints, import state, referenced asset restriction, asset row surviving mod deletion (1).
+- Raw SQL integrity and transaction boundaries: digest length/state constraints, import state, referenced asset restriction, asset row surviving mod deletion, successful multi-statement commit, and rollback after a forced foreign-key failure (2).
 
 The Rust test sources have not been executed in this environment. Test counts describe the tests authored, not passing tests.
 

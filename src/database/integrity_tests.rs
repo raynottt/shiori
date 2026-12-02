@@ -60,3 +60,67 @@ fn hash_length_asset_state_import_state_and_asset_reference_constraints_live_in_
     // No filesystem path was opened or mutated by this test or repository API.
     let _ = GameId::new(game.get()).expect("round-trip typed game id");
 }
+
+#[test]
+fn multi_statement_transaction_commits_together_and_rolls_back_after_failure() {
+    let mut database = Database::open_in_memory().expect("open database");
+    database.migrate().expect("migrate database");
+
+    {
+        let transaction = database.connection.transaction().expect("begin transaction");
+        transaction
+            .execute(
+                "INSERT INTO games (name, slug, created_at, updated_at) VALUES (?1, ?2, 1, 1)",
+                params!["Atomic Game", "atomic-game"],
+            )
+            .expect("insert game inside transaction");
+        let game_id = transaction.last_insert_rowid();
+        transaction
+            .execute(
+                "INSERT INTO collections (game_id, name, sort_order, created_at, updated_at)
+                 VALUES (?1, 'Atomic Collection', 0, 1, 1)",
+                [game_id],
+            )
+            .expect("insert collection inside transaction");
+        transaction.commit().expect("commit both rows");
+    }
+
+    let (games, collections): (i64, i64) = database
+        .connection
+        .query_row(
+            "SELECT (SELECT count(*) FROM games), (SELECT count(*) FROM collections)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("count committed rows");
+    assert_eq!((games, collections), (1, 1));
+
+    {
+        let transaction = database.connection.transaction().expect("begin rollback transaction");
+        transaction
+            .execute(
+                "INSERT INTO games (name, slug, created_at, updated_at) VALUES ('Rollback Game', 'rollback-game', 1, 1)",
+                [],
+            )
+            .expect("insert row to roll back");
+        let error = transaction
+            .execute(
+                "INSERT INTO collections (game_id, name, sort_order, created_at, updated_at)
+                 VALUES (999_999, 'Invalid Parent', 0, 1, 1)",
+                [],
+            )
+            .expect_err("invalid foreign key must force transaction failure");
+        assert!(matches!(DatabaseError::from_sql(error), DatabaseError::Constraint(_)));
+        // rusqlite transactions default to rollback when dropped without commit.
+    }
+
+    let (games, collections): (i64, i64) = database
+        .connection
+        .query_row(
+            "SELECT (SELECT count(*) FROM games), (SELECT count(*) FROM collections)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("count rows after rollback");
+    assert_eq!((games, collections), (1, 1));
+}
