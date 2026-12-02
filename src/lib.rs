@@ -3,6 +3,7 @@
 //! Minimal application foundation for SHIORI.
 
 pub mod app;
+pub mod database;
 pub mod theme;
 pub mod ui;
 

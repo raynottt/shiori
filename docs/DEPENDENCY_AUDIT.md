@@ -1,104 +1,118 @@
 # SHIORI Dependency Audit
 
-**Status:** Existing dependency inventory unavailable; proposed policy  
-**Audit date:** 2026-11-28  
-**Related:** [Architecture](ARCHITECTURE.md) · [Performance plan](PERFORMANCE_PLAN.md) · [Roadmap](ROADMAP.md)
+**Status:** Database dependency decision implemented in the manifest; Cargo resolution/build is pending.  
+**Audit date:** 2026-12-02  
+**Related:** [Architecture](ARCHITECTURE.md) · [Database schema](DATABASE_SCHEMA.md) · [Performance plan](PERFORMANCE_PLAN.md)
 
-## 1. Verified repository state
+## 1. Existing native stack (preserved)
 
-The GitHub repository was empty at inspection. The contents endpoint reported an empty repository; branch listing was empty; commit/tree inspection returned GitHub's empty-repository response. No Cargo.toml, Cargo.lock, toolchain file, source, build script or dependency graph existed.
+The manifest retains the existing native application dependency without modification:
 
-This does not mean an existing application has been audited as having zero dependencies. It means no application manifest or dependency declarations were available. Exact versions, maintenance status, MSRV, compile-time impact, binary size and runtime memory cannot be verified.
+```toml
+eframe = {
+    version = "=0.37.0",
+    default-features = false,
+    features = ["default_fonts", "glow", "x11"],
+}
+```
 
-No dependencies were installed or added during this documentation task.
+The app explicitly selects `eframe::Renderer::Glow`. No wgpu feature, `egui-wgpu`, WebView, async runtime, ORM, connection pool, database server or alternate UI runtime was added.
 
-## 2. Mandatory stack
+The repository toolchain file requests stable Rust with `rustfmt`; the package uses edition 2024 and declares Rust 1.95. The current environment did not have Cargo or rustc, so the manifest could not be resolved or built here.
 
-| Area | Required |
-|---|---|
-| Language | Stable Rust |
-| Desktop | eframe |
-| UI | egui through compatible eframe |
-| Rendering | Explicit glow; wgpu must not be enabled |
-| Database | SQLite |
-| Serialization | serde where structured serialization is needed |
-| Hashing | BLAKE3 preferred |
-| Platform priority | Windows 10/11 x64 |
+## 2. Selected SQLite binding
 
-Select compatible eframe/egui releases and verify the resolved feature graph. Enable native platform features and glow; disable default features where necessary to avoid wgpu or other unwanted backends. Verify the result rather than assuming feature behavior.
+`Cargo.toml` now declares exactly:
 
-## 3. Proposed dependency assessment
+```toml
+rusqlite = {
+    version = "=0.43.0",
+    default-features = false,
+    features = ["bundled"],
+}
+```
 
-These are recommendations, not installed-crate findings.
+Reasons:
 
-| Dependency/capability | Purpose | Required? | Runtime implications | Recommendation |
-|---|---|---:|---|---|
-| eframe | Native lifecycle/window integration | Yes | Native window/rendering costs; measure actual build | Required; explicit glow |
-| egui | Immediate-mode UI | Yes | UI state, tessellation and fonts use resources | Use eframe-compatible version |
-| glow | OpenGL abstraction/backend | Yes | Driver/texture costs not predictable from crate alone | Select explicitly; no wgpu |
-| rusqlite | SQLite Rust binding | Recommended | Page cache/statement memory depends on use | Evaluate bundled SQLite for predictable Windows packaging |
-| serde | Typed serialization | Yes where needed | Depends on data volume | Derive only across real serialization boundaries |
-| serde_json | Settings/provider JSON | Conditional | JSON tree allocations scale with payload | Use for small settings and bounded provider payloads |
-| blake3 | Streaming content hash | Recommended | Fixed-buffer streaming; throughput hardware/build dependent | Incremental hasher, no whole-file read |
-| thiserror | Typed error enums | Optional | Expected negligible runtime impact | Useful ergonomics; standard errors also viable |
-| crossbeam-channel | Bounded worker channels | Optional | Queue capacity bounds retained messages | Start with std sync_channel |
-| image | Preview decoding | Conditional | Decoded pixels may dominate memory | Add only at image stage; disable unused formats and cap dimensions |
-| tempfile | Temporary test roots | Test-only | No production runtime cost as dev dependency | Add for filesystem/database integration tests |
-| url | URL parsing/validation | Conditional | Small per-URL parsing allocations | Add if robust parsing is needed |
-| rfd/native dialog | File/folder selection | Conditional | Platform integration and dependency graph | Evaluate at storage-root selection stage |
-| tracing | Structured diagnostics | Optional | Unbounded event volume/logging can cost memory | Consider bounded local diagnostics; no telemetry |
-| Archive library | Inspect archive metadata | Not initially | Decompression/indexing can be expensive | Store archives opaquely until a defined feature needs inspection |
+- `rusqlite` provides an explicit, synchronous, connection-oriented API suitable for a single owner now and a dedicated worker later.
+- Pinning the exact release keeps the chosen binding predictable; updating it requires an intentional review.
+- `bundled` compiles SQLite from the source embedded in `libsqlite3-sys`, avoiding dependence on an arbitrary system SQLite DLL on Windows.
+- `default-features = false` avoids enabling rusqlite's default statement-cache and wasm support features when the application does not need them.
+- No ORM or migration framework is involved; SQL is explicit and versioned in this repository.
 
-No exact RAM cost should be attributed to a crate without a measured build and workload.
+### 2.1 Source package metadata
 
-## 4. Decisions and alternatives
+Verified against the upstream `rusqlite` v0.43.0 manifest:
 
-### SQLite binding
+| Package | Version | Edition | Declared MSRV | License |
+|---|---:|---|---:|---|
+| `rusqlite` | 0.43.0 | 2024 | Rust 1.89 | MIT |
+| `libsqlite3-sys` (direct native dependency declared by rusqlite) | 0.40.0 | 2024 | Rust 1.88 | MIT |
 
-Evaluate rusqlite with bundled SQLite for reproducible Windows distribution. Confirm SQLite version, compile features and licensing/packaging implications.
+The project's Rust 1.95 floor exceeds those declared MSRVs. The source snapshot for rusqlite v0.43.0 identifies bundled SQLite **3.54.1**. SQLite itself is public domain. The selected `bundled` feature maps to `libsqlite3-sys`'s bundled SQLite compilation and bundled bindings. The `cc` crate is used by that build path to compile SQLite.
 
-System SQLite may reduce bundled native code but introduces runtime availability and version variation. For an ordinary Windows desktop release, bundled SQLite is likely more predictable. Do not add a migration framework automatically; ordered SQL migrations plus schema versioning are sufficient initially.
+The crate-level feature manifest declares `bundled` as enabling `libsqlite3-sys?/bundled` and `modern_sqlite`. The resolved feature graph for this SHIORI manifest has not been generated in this environment; transitive build dependencies, target-specific dependencies and final enabled eframe features must still be confirmed with Cargo.
 
-### Channels and workers
+### 2.2 Security and compatibility note
 
-Start with std::sync::mpsc::sync_channel and a few owned threads. Use typed command/result enums and cancellation flags. Crossbeam is an alternative if channel selection/ergonomics solve a concrete coordination problem.
+The selected bundled SQLite 3.54.1 is newer than the SQLite 3.54.0 fix boundary recorded in RustSec advisory RUSTSEC-2026-0459 for the WAL/page-cache disclosure. The advisory marks `libsqlite3-sys >=0.39.0` patched; this selection uses 0.40.0 and bundles 3.54.1. This statement concerns the selected bundled source version, not a measured executable runtime. The advisory and dependency upgrade should be rechecked when updating crates.
 
-Do not introduce Tokio merely to hash files, query SQLite or decode local images. These blocking operations suit bounded native workers. Reassess only if a future provider requires many concurrent network operations.
+### 2.3 Windows build implications
 
-### Serialization
+Bundled mode removes the runtime system-SQLite lookup but compiles SQLite as part of the Rust build. Windows packaging/CI must have the selected MSVC Rust target and compatible native build tools. A clean Windows x64 build remains a required validation; it has not been run here.
 
-Use serde for small settings and provider payloads where JSON is appropriate. Relational entities belong in SQLite, not a serialized whole-catalog document. Bound and validate untrusted provider responses.
+## 3. Feature and dependency scope
 
-### Image handling
+| Dependency/capability | Status | Notes |
+|---|---|---|
+| `eframe = 0.37.0` | Preserved | `default-features = false`, `default_fonts`, `glow`, `x11` |
+| `rusqlite = 0.43.0` | Added | Exact version; defaults off; bundled SQLite only |
+| `libsqlite3-sys = 0.40.0` | Transitive expected | Declared by rusqlite; bundled path compiles SQLite from source |
+| `cc` | Transitive build dependency expected | Native SQLite compilation; not a runtime application framework |
+| `serde` / `serde_json` | Not added | Settings accept one serialized text value; no serialization boundary justified in the database crate |
+| BLAKE3 implementation | Not added | Digest is stored as a 32-byte value; hashing begins in Stage 06 |
+| `tempfile` | Not added | File-backed test paths use the system temp directory and explicit cleanup |
+| Tokio / async runtime | Not added | Database API is synchronous |
+| ORM / migration framework | Not added | SQL migration and repositories are explicit |
+| Connection pool | Not added | One owned connection |
+| wgpu / egui-wgpu | Not intentionally enabled | Full resolved feature graph still needs `cargo tree -e features` verification |
 
-Do not add an image crate until the thumbnail stage. Select only required formats, enforce decode limits and benchmark worst-case pixel memory.
+No `Cargo.lock` was generated because Cargo is unavailable in the implementation environment. Do not treat the absent lockfile as an intentionally omitted application policy; commit the generated lockfile once a real Cargo resolution has been run and reviewed.
 
-### Hashing
+## 4. Licensing
 
-BLAKE3 supports incremental hashing. Stream files through a fixed buffer. Do not claim throughput before measuring on target Windows hardware.
+- `rusqlite` and `libsqlite3-sys` declare MIT licenses in their upstream manifests.
+- SQLite is public-domain software.
+- This is not a complete transitive-license audit. The exact graph and notices for the `cc` build dependency and all resolved transitive crates must be reviewed from `cargo tree`/license tooling before release packaging.
 
-## 5. Build and feature policy
+## 5. Required local/CI verification
 
-- Use stable Rust and commit Cargo.lock for the application binary.
-- Inspect cargo tree -e features to ensure glow is enabled and wgpu absent.
-- Keep test-only crates in dev-dependencies.
-- Avoid speculative async runtimes, serialization frameworks, archive libraries and logging stacks.
-- Review licenses and transitive dependencies before distribution.
-- Consider advisory scanning in CI, while reviewing advisories and upgrade impact rather than treating a tool as a substitute for judgment.
+Run these commands on a machine with the Rust stable 1.95 toolchain and Windows MSVC build tools, preferably on Windows x64:
 
-## 6. Required validation once Cargo exists
+```text
+rustc --version
+cargo --version
+cargo metadata --format-version 1
+cargo tree -e features
+cargo tree -i rusqlite
+cargo fmt --all -- --check
+cargo check
+cargo test
+cargo build --release
+```
 
-At Stage 0 record rustc/cargo versions, cargo metadata, cargo tree and cargo tree -e features. Inspect the x86_64-pc-windows-msvc target graph, release binary size and build duration. Review licenses/MSRV of direct and transitive crates. Compile and run the minimal native window on Windows.
+Confirm from actual output:
 
-Do not infer runtime memory from dependency count or compile-time size.
+1. `rusqlite` resolves to exactly 0.43.0 and `libsqlite3-sys` to 0.40.0.
+2. Bundled SQLite reports runtime version 3.54.1.
+3. `eframe` uses glow and neither `wgpu` nor `egui-wgpu` is in the resolved feature graph.
+4. No unnecessary Tokio/runtime, ORM or pool appears.
+5. The generated application `Cargo.lock` is committed.
+6. Direct and transitive licenses, build-script behavior, x86_64-pc-windows-msvc compilation and release packaging are reviewed.
 
-## 7. Unresolved dependency decisions
+## 6. Validation state in this audit
 
-- Exact eframe/egui version and glow feature configuration.
-- Bundled versus system SQLite.
-- Native file dialog crate versus Windows APIs.
-- Image decoder and supported formats.
-- Whether a dedicated URL parser is needed.
-- Whether standard channels remain sufficient after worker coordination exists.
-
-These are deferred to the relevant stage. No dependency has been installed or compile-tested in this empty repository.
+- Source manifests and feature declarations were reviewed from the upstream v0.43.0 sources.
+- Python SQLite DDL validation was performed separately and is documented in the implementation report.
+- No Cargo metadata, lock resolution, dependency tree, Rust formatting, compile, test or release build could be executed because `cargo`, `rustc` and `rustfmt` are not installed in the current environment.
+- No system SQLite runtime diagnostic was run. The 3.54.1 value is the upstream bundled-source version expected from this dependency selection, not a runtime value observed in a SHIORI executable.
