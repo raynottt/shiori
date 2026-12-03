@@ -9,16 +9,13 @@ use std::{
 use blake3::Hasher;
 
 use crate::database::{
-    AssetId, AssetRole, Database, ImportJob, ImportJobState, ModId, NewImportJob,
-    StoredAsset, StoredAssetState,
+    AssetId, AssetRole, Database, ImportJob, ImportJobState, ModId, NewImportJob, StoredAsset,
+    StoredAssetState,
 };
 
 use super::{
     COPY_BUFFER_BYTES, StorageError,
-    paths::{
-        StorageRoot, decode_json_string, encode_json_string,
-        resolve_relative_object_path,
-    },
+    paths::{StorageRoot, decode_json_string, encode_json_string, resolve_relative_object_path},
 };
 
 static NEXT_OPERATION_ID: AtomicU64 = AtomicU64::new(1);
