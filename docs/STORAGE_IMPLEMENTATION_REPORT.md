@@ -230,18 +230,23 @@ Storage tests cover:
 - Explicit moved-root restoration and rejection of incomplete destination roots.
 - Nested root rejection, symlink/path traversal and unknown-file preservation.
 - Worker execution and durable import status query.
+- Public API persistence test in `tests/storage_integration.rs`: file-backed SQLite import, database owner drop/reopen, persisted root setting and subsequent object verification.
 
 Windows workflow: `.github/workflows/stage-06-storage.yml`. It runs formatting, locked all-target checks, tests, release builds, active feature graph guard on Windows x64/MSVC stable Rust and exact Rust 1.95.0.
 
 A complete CI result for the final branch HEAD is recorded in this report after the final PR-trigger validation. Earlier run [47033680152](https://github.com/raynottt/shiori/actions/runs/47033680152) passed stable and Rust 1.95 checks/tests/release before the final missing-object cleanup edge-case test was added. It is historical evidence and is not substituted for the current HEAD run.
 
-## 13. Stage 05 hygiene prerequisite
+## 13. Integration test boundary
+
+`tests/storage_integration.rs` exercises the exported `Database` and `StorageEngine` API through a file-backed database. It imports an object, drops the engine/connection, reopens the database and verifies that the root setting, asset identity and physical content survive the reopen. It is included in `cargo test --all-targets`.
+
+## 14. Stage 05 hygiene prerequisite
 
 Stage 05.1 PR #3 remained open and unmerged when Stage 06 started. The Stage 06 branch carries its Cargo lockfile and rustfmt-only prerequisite changes so its Windows workflow can use `--locked` and blocking repository formatting. This carry-forward is included in the Stage 06 PR diff; it is not represented as an update to `main` or as a merge of PR #3.
 
 No direct dependencies other than BLAKE3 were added for Stage 06. No Stage 06 UI, URL import, archive extraction, game-directory writes, cloud service, account or telemetry behavior was introduced.
 
-## 14. Deferred work
+## 15. Deferred work
 
 - Main application UI and worker lifecycle integration (Stage 07).
 - Game/collection/mod management workflows (later stages).
