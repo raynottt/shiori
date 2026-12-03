@@ -1,0 +1,71 @@
+name: Stage 05 — SQLite data layer (Windows)
+
+on:
+  push:
+    branches:
+      - stage-05-sqlite-data-layer
+    paths:
+      - "Cargo.toml"
+      - "src/**"
+      - "migrations/**"
+      - "tests/**"
+      - ".github/workflows/stage-05-database.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stage-05-sqlite-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-msvc:
+    name: Windows x64 / MSVC
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust and rustfmt
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Report compiler and target
+        shell: pwsh
+        run: |
+          rustc --version --verbose
+          cargo --version
+          rustup show active-toolchain
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Compile all targets
+        run: cargo check --all-targets
+
+      - name: Run unit and integration tests
+        shell: pwsh
+        run: cargo test --all-targets -- --nocapture
+
+      - name: Build optimized release
+        run: cargo build --release
+
+      - name: Inspect resolved dependency features
+        shell: pwsh
+        run: |
+          cargo tree -e features | Tee-Object -FilePath cargo-features.txt
+          $tree = Get-Content cargo-features.txt -Raw
+          if ($tree -match 'wgpu v[0-9]' -or $tree -match 'egui-wgpu v[0-9]') {
+            throw "Unexpected wgpu dependency found in the resolved feature graph."
+          }
+
+      - name: Upload dependency graph
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage-05-cargo-feature-graph
+          path: cargo-features.txt
+          if-no-files-found: ignore
