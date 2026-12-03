@@ -406,15 +406,9 @@ fn process_command(
                 let progress_id = id.clone();
                 engine
                     .relocate_to(&destination, &cancellation, {
-                        let mut emitted = 0_u8;
+                        let progress_id = progress_id.clone();
                         move |progress| {
-                            if emitted < 4 {
-                                emitted += 1;
-                                let _ = events.try_send(StorageEvent::Progress {
-                                    operation_id: progress_id.clone(),
-                                    progress,
-                                });
-                            }
+                            send_progress_event(events, queued_progress_events, progress_id.clone(), progress);
                         }
                     })
                     .map(StorageOutcome::Relocated)
@@ -427,15 +421,9 @@ fn process_command(
                 let progress_id = id.clone();
                 engine
                     .recover(&cancellation, {
-                        let mut emitted = 0_u8;
+                        let progress_id = progress_id.clone();
                         move |progress| {
-                            if emitted < 4 {
-                                emitted += 1;
-                                let _ = events.try_send(StorageEvent::Progress {
-                                    operation_id: progress_id.clone(),
-                                    progress,
-                                });
-                            }
+                            send_progress_event(events, queued_progress_events, progress_id.clone(), progress);
                         }
                     })
                     .map(StorageOutcome::Recovered)

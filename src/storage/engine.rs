@@ -826,6 +826,10 @@ impl StorageEngine {
         Ok(())
     }
 
+    pub fn get_import_job(&self, job_id: &str) -> Result<Option<ImportJob>, StorageError> {
+        self.database.storage().get_import_job(job_id).map_err(StorageError::from)
+    }
+
     pub fn verify_asset(
         &self,
         asset_id: AssetId,
@@ -884,6 +888,7 @@ impl StorageEngine {
                     byte_size: size,
                 })
             }
+            Err(StorageError::Cancelled) => Err(StorageError::Cancelled),
             Err(error) => Ok(VerificationResult::Unreadable {
                 asset_id,
                 detail: error.to_string(),
