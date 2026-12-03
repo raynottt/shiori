@@ -3,7 +3,7 @@
 **Authoritative roadmap:** 12 stages (01–12)  
 **Updated:** 2026-12-03  
 **Current branch:** main  
-**Current main commit:** 85aa172c3641ac0a24a1c2d997918dd2187a252f
+**Stage 05 merge commit:** 85aa172c3641ac0a24a1c2d997918dd2187a252f
 
 This document supersedes the earlier experimental Stage 0–11 roadmap. Prompt numbers and roadmap stage numbers now align: Prompt 05 implements Stage 05, Prompt 06 implements Stage 06, and so on.
 
