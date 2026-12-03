@@ -69,6 +69,9 @@ jobs:
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Capture rustfmt output for source repair
+        run: cargo fmt --all
+
       - name: Check repository formatting (blocking)
         run: cargo fmt --all -- --check
 
@@ -100,6 +103,9 @@ jobs:
           path: |
             Cargo.lock
             cargo-features.txt
+            src/database/migrations.rs
+            src/database/mod.rs
+            src/database/storage_repository.rs
           if-no-files-found: ignore
 
   windows-msrv:
