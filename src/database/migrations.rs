@@ -39,7 +39,10 @@ fn apply_migrations(
         });
     }
 
-    for migration in migrations.iter().filter(|migration| migration.version > current) {
+    for migration in migrations
+        .iter()
+        .filter(|migration| migration.version > current)
+    {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|source| DatabaseError::MigrationFailed {
@@ -47,12 +50,12 @@ fn apply_migrations(
                 source,
             })?;
 
-        transaction
-            .execute_batch(migration.sql)
-            .map_err(|source| DatabaseError::MigrationFailed {
+        transaction.execute_batch(migration.sql).map_err(|source| {
+            DatabaseError::MigrationFailed {
                 version: migration.version,
                 source,
-            })?;
+            }
+        })?;
         transaction
             .pragma_update(None, "user_version", migration.version)
             .map_err(|source| DatabaseError::MigrationFailed {
@@ -127,7 +130,10 @@ mod tests {
         }];
 
         let result = apply_migrations(&mut connection, &failing);
-        assert!(matches!(result, Err(DatabaseError::MigrationFailed { version: 1, .. })));
+        assert!(matches!(
+            result,
+            Err(DatabaseError::MigrationFailed { version: 1, .. })
+        ));
         assert_eq!(schema_version(&connection), 0);
 
         let table_count: i64 = connection
@@ -158,9 +164,11 @@ mod tests {
 
         apply_migrations(&mut connection, &migrations).expect("apply two-step upgrade");
         let row: (i64, String, Option<String>) = connection
-            .query_row("SELECT id, name, description FROM legacy_items", [], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-            })
+            .query_row(
+                "SELECT id, name, description FROM legacy_items",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
             .expect("read preserved row");
         assert_eq!(row, (7, "preserved".to_owned(), None));
         assert_eq!(schema_version(&connection), 2);
@@ -183,7 +191,10 @@ mod tests {
         ];
 
         let result = apply_migrations(&mut connection, &migrations);
-        assert!(matches!(result, Err(DatabaseError::MigrationFailed { version: 2, .. })));
+        assert!(matches!(
+            result,
+            Err(DatabaseError::MigrationFailed { version: 2, .. })
+        ));
         assert_eq!(schema_version(&connection), 1);
 
         let row: (i64, String) = connection
@@ -207,13 +218,18 @@ mod tests {
     fn newer_database_schema_is_rejected_without_modification() {
         let mut connection = Connection::open_in_memory().expect("memory database");
         connection
-            .execute_batch("CREATE TABLE future_table (id INTEGER PRIMARY KEY); PRAGMA user_version = 99;")
+            .execute_batch(
+                "CREATE TABLE future_table (id INTEGER PRIMARY KEY); PRAGMA user_version = 99;",
+            )
             .expect("create future database");
 
         let result = apply_migrations(&mut connection, MIGRATIONS);
         assert!(matches!(
             result,
-            Err(DatabaseError::UnsupportedSchemaVersion { found: 99, supported: 1 })
+            Err(DatabaseError::UnsupportedSchemaVersion {
+                found: 99,
+                supported: 1
+            })
         ));
         let table_count: i64 = connection
             .query_row(

@@ -6,8 +6,8 @@ use std::{
 };
 
 use shiori::database::{
-    ConstraintKind, Database, DatabaseError, GameId, ModId, NewCollection, NewGame, NewMod,
-    LATEST_SCHEMA_VERSION,
+    ConstraintKind, Database, DatabaseError, GameId, LATEST_SCHEMA_VERSION, ModId, NewCollection,
+    NewGame, NewMod,
 };
 
 static NEXT_DATABASE_ID: AtomicU64 = AtomicU64::new(1);
@@ -81,7 +81,10 @@ fn file_database_migrates_idempotently_and_persists_settings_after_reopen() {
         "\"japanese_archive\""
     );
     assert!(reopened.diagnostics().foreign_keys);
-    assert_eq!(reopened.diagnostics().journal_mode.to_ascii_lowercase(), "wal");
+    assert_eq!(
+        reopened.diagnostics().journal_mode.to_ascii_lowercase(),
+        "wal"
+    );
     assert_eq!(reopened.diagnostics().synchronous, 2);
 }
 
@@ -131,9 +134,7 @@ fn failed_public_tag_association_does_not_leave_a_tag_row() {
     database.migrate().expect("apply migration");
     let missing_mod = ModId::new(77).expect("positive ID");
 
-    let result = database
-        .tags()
-        .attach_to_mod(missing_mod, "rollback tag");
+    let result = database.tags().attach_to_mod(missing_mod, "rollback tag");
     assert!(matches!(
         result,
         Err(DatabaseError::Constraint {
@@ -141,9 +142,11 @@ fn failed_public_tag_association_does_not_leave_a_tag_row() {
             ..
         })
     ));
-    assert!(database
-        .tags()
-        .get_normalized("rollback tag")
-        .expect("tag lookup")
-        .is_none());
+    assert!(
+        database
+            .tags()
+            .get_normalized("rollback tag")
+            .expect("tag lookup")
+            .is_none()
+    );
 }

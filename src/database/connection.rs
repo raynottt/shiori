@@ -44,17 +44,25 @@ fn configure(
 
     let journal_mode = if file_backed {
         connection
-            .query_row("PRAGMA journal_mode = WAL", [], |row| row.get::<_, String>(0))
+            .query_row("PRAGMA journal_mode = WAL", [], |row| {
+                row.get::<_, String>(0)
+            })
             .map_err(DatabaseError::Configuration)?
     } else {
         // SQLite in-memory databases cannot use WAL; MEMORY is their effective journal.
         connection
-            .query_row("PRAGMA journal_mode = MEMORY", [], |row| row.get::<_, String>(0))
+            .query_row("PRAGMA journal_mode = MEMORY", [], |row| {
+                row.get::<_, String>(0)
+            })
             .map_err(DatabaseError::Configuration)?
     };
 
     connection
-        .pragma_update(None, "wal_autocheckpoint", i64::from(WAL_AUTOCHECKPOINT_PAGES))
+        .pragma_update(
+            None,
+            "wal_autocheckpoint",
+            i64::from(WAL_AUTOCHECKPOINT_PAGES),
+        )
         .map_err(DatabaseError::Configuration)?;
 
     let diagnostics = ConnectionDiagnostics {

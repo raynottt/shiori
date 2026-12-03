@@ -3,14 +3,35 @@ name: Stage 05 — SQLite data layer (Windows)
 on:
   push:
     branches:
-      - stage-05-sqlite-data-layer
+      - main
+      - chore/stage-05-tech-debt
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".cargo/**"
       - "src/**"
       - "migrations/**"
       - "tests/**"
-      - ".github/workflows/stage-05-database.yml"
+      - ".github/workflows/**"
+      - "docs/ROADMAP.md"
+      - "docs/DEPENDENCY_AUDIT.md"
+      - "docs/DATABASE_IMPLEMENTATION_REPORT.md"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".cargo/**"
+      - "src/**"
+      - "migrations/**"
+      - "tests/**"
+      - ".github/workflows/**"
+      - "docs/ROADMAP.md"
+      - "docs/DEPENDENCY_AUDIT.md"
+      - "docs/DATABASE_IMPLEMENTATION_REPORT.md"
   workflow_dispatch:
 
 permissions:
@@ -21,47 +42,59 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  windows-msvc:
-    name: Windows x64 / MSVC
+  windows-stable:
+    name: Windows x64 / MSVC — stable
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - name: Check out branch
+      - name: Check out tested branch
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
 
       - name: Install stable Rust and rustfmt
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
 
-      - name: Report compiler and target
+      - name: Report compiler, target and checkout state
         shell: pwsh
         run: |
           rustc --version --verbose
           cargo --version
           rustup show active-toolchain
+          git status --short --branch
 
-      # The repository's pre-existing app/theme files are not rustfmt-clean.
-      # Keep the whole-repository audit visible, but do not let unrelated
-      # formatting prevent the database compile/test checks from running.
-      - name: Repository formatting audit (non-blocking)
-        continue-on-error: true
+      - name: Check patch whitespace
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq "pull_request") {
+            $range = "origin/$env:GITHUB_BASE_REF...HEAD"
+          } else {
+            $range = "HEAD^..HEAD"
+          }
+          git diff --check $range
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Check repository formatting (blocking)
         run: cargo fmt --all -- --check
 
       - name: Compile all targets
-        run: cargo check --all-targets
+        run: cargo check --all-targets --locked
 
       - name: Run unit and integration tests
         shell: pwsh
-        run: cargo test --all-targets -- --nocapture
+        run: cargo test --all-targets --locked -- --nocapture
 
       - name: Build optimized release
-        run: cargo build --release
+        run: cargo build --release --locked
 
       - name: Inspect resolved dependency features
         shell: pwsh
         run: |
-          cargo tree -e features | Tee-Object -FilePath cargo-features.txt
+          cargo tree -e features --locked | Tee-Object -FilePath cargo-features.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $tree = Get-Content cargo-features.txt -Raw
           if ($tree -match 'wgpu v[0-9]' -or $tree -match 'egui-wgpu v[0-9]') {
             throw "Unexpected wgpu dependency found in the resolved feature graph."
@@ -74,3 +107,33 @@ jobs:
           name: stage-05-cargo-feature-graph
           path: cargo-features.txt
           if-no-files-found: ignore
+
+  windows-msrv:
+    name: Windows x64 / MSVC — Rust 1.95.0 MSRV
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out tested branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Install exact Rust 1.95.0 toolchain
+        uses: dtolnay/rust-toolchain@1.95.0
+
+      - name: Verify compiler and Cargo versions
+        shell: pwsh
+        run: |
+          rustc +1.95.0 --version
+          cargo +1.95.0 --version
+
+      - name: Compile all targets with declared MSRV
+        run: cargo +1.95.0 check --all-targets --locked
+
+      - name: Run unit and integration tests with declared MSRV
+        shell: pwsh
+        run: cargo +1.95.0 test --all-targets --locked -- --nocapture
+
+      - name: Build optimized release with declared MSRV
+        run: cargo +1.95.0 build --release --locked
