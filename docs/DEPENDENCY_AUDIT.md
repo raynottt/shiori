@@ -13,7 +13,7 @@
 | eframe | 0.37.0 | default-features=false; default_fonts, glow, x11 | Native eframe/egui window and explicit glow renderer | Apache-2.0 OR MIT |
 | rusqlite | 0.43.0 | default-features=false; bundled | SQLite access and transactions | MIT |
 | unicode-normalization | 0.1.26 | default std | NFKC tag-key normalization | MIT OR Apache-2.0 |
-| blake3 | 1.8.8 | default-features=false | Incremental content-addressed file identity | CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception |
+| blake3 | 1.8.8 | default-features=false | Incremental content-addressed file identity | CC0-1.0 OR Apache-2.0 |
 
 The BLAKE3 dependency is the official Rust implementation. It is used through `blake3::Hasher::update` as a streaming digest. The manifest disables default features; no rayon or mmap feature is selected. No async runtime, ORM, filesystem abstraction framework, general-purpose JSON library, HTTP client, image decoder, or new UI framework was added.
 

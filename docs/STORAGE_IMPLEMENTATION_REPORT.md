@@ -234,7 +234,7 @@ Storage tests cover:
 
 Windows workflow: `.github/workflows/stage-06-storage.yml`. It runs formatting, locked all-target checks, tests, release builds, active feature graph guard on Windows x64/MSVC stable Rust and exact Rust 1.95.0.
 
-A complete CI result for the final branch HEAD is recorded in this report after the final PR-trigger validation. Earlier run [47033680152](https://github.com/raynottt/shiori/actions/runs/47033680152) passed stable and Rust 1.95 checks/tests/release before the final missing-object cleanup edge-case test was added. It is historical evidence and is not substituted for the current HEAD run.
+Earlier run [47033680152](https://github.com/raynottt/shiori/actions/runs/47033680152) passed Windows stable and Rust 1.95 formatting/compile/test/release checks on its tested source revision. That run predates the final missing-object trash regression test and file-backed public API integration test added later. It is historical evidence only and is not represented as validation of the current PR head. The final PR-head result must be read from the current checks on PR #4; until those checks complete, final-head CI is NOT VERIFIED.
 
 ## 13. Integration test boundary
 
