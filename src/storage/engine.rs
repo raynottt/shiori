@@ -313,13 +313,23 @@ impl StorageEngine {
             }
             Err(StorageError::Cancelled) => {
                 storage.mark_import_cancelled(&job_id)?;
-                cleanup_stage(&root, &stage_path)?;
+                if let Err(cleanup) = cleanup_stage(&root, &stage_path) {
+                    return Err(StorageError::OperationAndCleanup {
+                        operation: Box::new(StorageError::Cancelled),
+                        cleanup: Box::new(cleanup),
+                    });
+                }
                 storage.clear_import_staging_path(&job_id)?;
                 return Err(StorageError::Cancelled);
             }
             Err(error) => {
                 storage.mark_import_failed(&job_id, "copy_failed", &error.to_string())?;
-                cleanup_stage(&root, &stage_path)?;
+                if let Err(cleanup) = cleanup_stage(&root, &stage_path) {
+                    return Err(StorageError::OperationAndCleanup {
+                        operation: Box::new(error),
+                        cleanup: Box::new(cleanup),
+                    });
+                }
                 storage.clear_import_staging_path(&job_id)?;
                 return Err(error);
             }

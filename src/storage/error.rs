@@ -34,6 +34,10 @@ pub enum StorageError {
     WorkerStopped,
     Cancelled,
     Interrupted,
+    OperationAndCleanup {
+        operation: Box<StorageError>,
+        cleanup: Box<StorageError>,
+    },
     SchemaNotMigrated {
         found: i64,
         required: i64,
@@ -128,6 +132,9 @@ impl fmt::Display for StorageError {
             Self::Interrupted => {
                 f.write_str("storage operation was interrupted for worker shutdown")
             }
+            Self::OperationAndCleanup { operation, cleanup } => {
+                write!(f, "storage operation failed ({operation}); cleanup also failed ({cleanup}); the journaled path was retained for recovery")
+            }
             Self::SchemaNotMigrated { found, required } => write!(
                 f,
                 "database schema version {found} is older than the storage engine requires version {required}"
@@ -141,6 +148,7 @@ impl Error for StorageError {
         match self {
             Self::Database(source) => Some(source),
             Self::Io { source, .. } | Self::UnsupportedFilesystem { source, .. } => Some(source),
+            Self::OperationAndCleanup { operation, .. } => Some(operation.as_ref()),
             _ => None,
         }
     }
