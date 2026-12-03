@@ -398,7 +398,7 @@ impl StorageEngine {
                 match fs::hard_link(stage, &canonical) {
                     Ok(()) => {}
                     Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {
-                        let (hash, size) = hash_existing_file(root, &canonical, |_| {})?;
+                        let (hash, size) = hash_existing_file_cancellable(root, &canonical, Some(cancellation), |_| {})?;
                         if size != asset.byte_size || hash != asset.content_hash {
                             self.database
                                 .storage()
@@ -428,11 +428,15 @@ impl StorageEngine {
         }
     }
 
-    pub fn recover<F>(&mut self, mut progress: F) -> Result<RecoveryReport, StorageError>
+    pub fn recover<F>(&mut self, cancellation: &AtomicBool, mut progress: F) -> Result<RecoveryReport, StorageError>
     where
         F: FnMut(ImportProgress),
     {
         let mut report = RecoveryReport::default();
+        self.recover_relocation(cancellation, &mut report, &mut progress)?;
+        if cancellation.load(Ordering::Acquire) {
+            return Err(StorageError::Cancelled);
+        }
         let root = match self.root.clone() {
             Some(root) => root,
             None => {
@@ -441,16 +445,16 @@ impl StorageEngine {
             }
         };
 
-        self.recover_relocation(&mut report, &mut progress)?;
         self.cleanup_terminal_staging(&root, &mut report)?;
-        self.recover_import_jobs(&root, &mut report, &mut progress)?;
-        self.recover_pending_deletions(&root, &mut report)?;
+        self.recover_import_jobs(&root, cancellation, &mut report, &mut progress)?;
+        self.recover_pending_deletions(&root, cancellation, &mut report)?;
         Ok(report)
     }
 
     fn recover_import_jobs<F>(
         &mut self,
         root: &StorageRoot,
+        cancellation: &AtomicBool,
         report: &mut RecoveryReport,
         progress: &mut F,
     ) -> Result<(), StorageError>
@@ -464,6 +468,9 @@ impl StorageEngine {
             }
             let mut changed = false;
             for job in jobs {
+                if cancellation.load(Ordering::Acquire) {
+                    return Err(StorageError::Cancelled);
+                }
                 match job.state {
                     ImportJobState::Queued | ImportJobState::Copying | ImportJobState::Hashed => {
                         let stage = if job.staging_path.is_some() {
@@ -495,7 +502,7 @@ impl StorageEngine {
                     ImportJobState::Staged
                     | ImportJobState::Finalizing
                     | ImportJobState::NeedsRecovery => {
-                        if self.recover_one_import(root, &job, report, progress)? {
+                        if self.recover_one_import(root, cancellation, &job, report, progress)? {
                             changed = true;
                         }
                     }
@@ -512,6 +519,7 @@ impl StorageEngine {
     fn recover_one_import<F>(
         &mut self,
         root: &StorageRoot,
+        cancellation: &AtomicBool,
         job: &ImportJob,
         report: &mut RecoveryReport,
         progress: &mut F,
@@ -520,35 +528,45 @@ impl StorageEngine {
         F: FnMut(ImportProgress),
     {
         let (Some(expected_hash), Some(expected_size)) = (job.expected_hash, job.byte_size) else {
-            self.database.storage().mark_import_needs_recovery(
+            let staging = match job.staging_path.as_deref() {
+                Some(_) => Some(root.stage_from_journal(&job.id, job.staging_path.as_deref())?),
+                None => None,
+            };
+            if let Some(stage) = staging {
+                cleanup_stage(root, &stage)?;
+            }
+            self.database.storage().mark_import_failed(
                 &job.id,
-                "journal_incomplete",
-                "staged import is missing its expected BLAKE3 digest or byte size",
+                "interrupted_before_hash",
+                "import stopped before a durable digest and byte size were journaled; source file remains unchanged",
             )?;
-            report.pending_recovery.push(job.id.clone());
-            return Ok(false);
+            if job.staging_path.is_some() {
+                self.database.storage().clear_import_staging_path(&job.id)?;
+            }
+            report.failed_incomplete_copies += 1;
+            return Ok(true);
         };
 
-        let asset = if let Some(asset_id) = job.resulting_asset_id {
-            self.database
-                .storage()
-                .get_asset(asset_id)?
-                .ok_or(StorageError::AssetNotFound(asset_id))?
-        } else {
-            StoredAsset {
-                id: AssetId::new(1).map_err(|error| StorageError::InvalidStorageSetting(error.to_string()))?,
-                content_hash: expected_hash,
-                byte_size: expected_size,
-                relative_path: StorageRoot::relative_object_path(&expected_hash),
-                state: StoredAssetState::Staging,
-                created_at: crate::database::UtcTimestamp::now()
-                    .map_err(|error| StorageError::InvalidStorageSetting(error.to_string()))?,
-                verified_at: None,
+        if let Some(asset_id) = job.resulting_asset_id {
+            let existing = self.database.storage().get_asset(asset_id)?
+                .ok_or(StorageError::AssetNotFound(asset_id))?;
+            if existing.content_hash != expected_hash || existing.byte_size != expected_size {
+                self.database.storage().set_asset_state(asset_id, StoredAssetState::Quarantined)?;
+                self.database.storage().mark_import_needs_recovery(
+                    &job.id,
+                    "asset_journal_mismatch",
+                    "stored asset metadata does not match the import journal; it was quarantined",
+                )?;
+                report.pending_recovery.push(job.id.clone());
+                return Ok(false);
             }
-        };
+        }
 
         let canonical = root.object_path(&expected_hash);
-        let staging = root.stage_from_journal(&job.id, job.staging_path.as_deref()).ok();
+        let staging = match job.staging_path.as_deref() {
+            Some(_) => Some(root.stage_from_journal(&job.id, job.staging_path.as_deref())?),
+            None => None,
+        };
         let mut object_ready = false;
 
         match fs::symlink_metadata(&canonical) {
@@ -602,7 +620,7 @@ impl StorageEngine {
                 report.pending_recovery.push(job.id.clone());
                 return Ok(false);
             };
-            match hash_existing_file(root, stage, |_| {}) {
+            match hash_existing_file_cancellable(root, stage, Some(cancellation), |_| {}) {
                 Ok((hash, size)) if hash == expected_hash && size == expected_size => {}
                 Ok(_) => {
                     self.database.storage().mark_import_needs_recovery(
@@ -636,7 +654,7 @@ impl StorageEngine {
             root,
             &asset,
             staging.as_deref(),
-            None,
+            Some(cancellation),
             &job_id,
             progress,
         )?;
