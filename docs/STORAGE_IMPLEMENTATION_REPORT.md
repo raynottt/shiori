@@ -1,11 +1,11 @@
 # SHIORI Stage 06 — Local Storage Engine Implementation Report
 
-**Report date:** 2026-12-03  
-**Repository:** `raynottt/shiori`  
-**Base branch:** `main`  
-**Starting main SHA:** `876a84f033e454965939a6d7db8c8f5b4c086227`  
-**Stage 05 merge commit:** `85aa172c3641ac0a24a1c2d997918dd2187a252f`  
-**Implementation branch:** `stage-06-local-storage-engine`  
+**Report date:** 2026-12-03\
+**Repository:** `raynottt/shiori`\
+**Base branch:** `main`\
+**Starting main SHA:** `876a84f033e454965939a6d7db8c8f5b4c086227`\
+**Stage 05 merge commit:** `85aa172c3641ac0a24a1c2d997918dd2187a252f`\
+**Implementation branch:** `stage-06-local-storage-engine`\
 **Code head before this report commit:** `fc9f20ee7b4d8501645bdc4c04db761f54aaf471`
 
 ## 1. Summary and status

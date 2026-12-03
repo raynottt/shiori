@@ -1,7 +1,7 @@
 # SHIORI — Local Storage Engine Design
 
-**Stage:** 06 — Local Storage Engine  
-**Implementation branch:** `stage-06-local-storage-engine`  
+**Stage:** 06 — Local Storage Engine\
+**Implementation branch:** `stage-06-local-storage-engine`\
 **Status:** Implemented on the Stage 06 branch; PR review and final CI validation are pending.
 
 This document describes the implementation currently present in `src/storage/`. It is not a claim that GUI, installer, or performance verification has occurred.

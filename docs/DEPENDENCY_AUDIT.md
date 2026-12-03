@@ -1,9 +1,9 @@
 # SHIORI Dependency Audit
 
-**Audit date:** 2026-12-03  
-**Stage 05.1 starting main:** `876a84f033e454965939a6d7db8c8f5b4c086227`  
-**Stage 05 merge:** `85aa172c3641ac0a24a1c2d997918dd2187a252f`  
-**Stage 05.1 hygiene PR:** [#3](https://github.com/raynottt/shiori/pull/3) — open and not merged when Stage 06 started  
+**Audit date:** 2026-12-03\
+**Stage 05.1 starting main:** `876a84f033e454965939a6d7db8c8f5b4c086227`\
+**Stage 05 merge:** `85aa172c3641ac0a24a1c2d997918dd2187a252f`\
+**Stage 05.1 hygiene PR:** [#3](https://github.com/raynottt/shiori/pull/3) — open and not merged when Stage 06 started\
 **Stage 06 branch:** `stage-06-local-storage-engine`
 
 ## Direct dependencies
