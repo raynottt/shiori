@@ -478,10 +478,21 @@ fn storage_worker_executes_filesystem_work_off_the_calling_thread() {
     ));
 
     let import = worker.submit_import(&source, None).expect("enqueue import");
-    assert!(matches!(
-        wait_for_completion(&worker, &import.id).expect("worker import result"),
-        StorageOutcome::Imported(_)
-    ));
+    let imported = match wait_for_completion(&worker, &import.id).expect("worker import result") {
+        StorageOutcome::Imported(result) => result,
+        other => panic!("unexpected worker outcome: {other:?}"),
+    };
+
+    let status = worker
+        .submit_import_job_status(imported.job_id.clone())
+        .expect("enqueue durable import-journal query");
+    match wait_for_completion(&worker, &status.id).expect("import-journal query result") {
+        StorageOutcome::ImportJob(Some(job)) => {
+            assert_eq!(job.id, imported.job_id);
+            assert_eq!(job.state, crate::database::ImportJobState::Committed);
+        }
+        other => panic!("unexpected import-journal outcome: {other:?}"),
+    }
     worker.shutdown();
 }
 
