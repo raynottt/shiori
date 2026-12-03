@@ -3,8 +3,9 @@
 **Audit date:** 2026-12-03
 **Repository baseline for Stage 05.1:** `main` at `876a84f033e454965939a6d7db8c8f5b4c086227`
 **Stage 05 merge:** `85aa172c3641ac0a24a1c2d997918dd2187a252f`
-**Validated close-out source head:** `ca3dd31f59ea8eecb24cb1ccea5f23af01fcce93`
-**Status:** Lockfile, repository formatting, stable build, Rust 1.95 MSRV and active feature-graph checks verified by Windows x64/MSVC CI run [47025534079](https://github.com/raynottt/shiori/actions/runs/47025534079).
+**Earlier close-out workflow event head (run 47025534079):** `5258ca39bf62c9706f8ac2e6d59ecd4f067f7327`
+**Latest verified PR #3 validation head (run 47026750777):** `a7afa5c9c6db5059aed5f68c770f75283ff7aff0`
+**Status:** The latest PR #3 stable and Rust 1.95.0 Windows x64/MSVC validation jobs passed on the head recorded above. Historical run 47025534079 completed successfully, but its workflow checked out a moving branch ref and did not record the resolved checkout SHA for the stable/MSRV jobs.
 
 ## Existing native stack
 
@@ -46,7 +47,7 @@ The graph was produced by:
 cargo tree -e features --locked
 ```
 
-The uploaded artifact is available from [CI run 47025534079](https://github.com/raynottt/shiori/actions/runs/47025534079). Direct inspection of `cargo-features.txt` confirmed:
+The feature-graph output is recorded in the stable job log and artifact from [latest PR #3 CI run 47026750777](https://github.com/raynottt/shiori/actions/runs/47026750777). Direct inspection of the log confirmed:
 
 - `eframe feature "glow"` is present.
 - `rusqlite feature "bundled"` is present, with `libsqlite3-sys 0.40.0`.
@@ -61,8 +62,8 @@ The feature graph is a build-configuration observation for the tested revision a
 
 ## Windows x64 / MSVC validation
 
-Close-out workflow run: [47025534079](https://github.com/raynottt/shiori/actions/runs/47025534079)
-Tested source head: `ca3dd31f59ea8eecb24cb1ccea5f23af01fcce93`.
+Latest verified close-out workflow run: [47026750777](https://github.com/raynottt/shiori/actions/runs/47026750777)
+PR #3 event head: `a7afa5c9c6db5059aed5f68c770f75283ff7aff0`.
 
 | Toolchain | Exact compiler / Cargo | Check | Tests | Release build |
 |---|---|---|---|---|
@@ -79,9 +80,11 @@ The stable job passed the equivalent `--locked` commands and full-repository for
 
 ## Historical evidence
 
-The earlier Stage 05 validation run [47015744874](https://github.com/raynottt/shiori/actions/runs/47015744874) tested source commit `34bf6a956822f6c63c41b9116cb9c614e0575aee` with stable Rust 1.100.1. It passed compilation, 26 unit tests, 3 integration tests, release build and feature-tree guard. Its formatter audit was explicitly non-blocking and emitted diffs; that historical formatter result is superseded by the blocking clean formatting check in run 47025534079.
+The earlier Stage 05 validation run [47015744874](https://github.com/raynottt/shiori/actions/runs/47015744874) tested source commit `34bf6a956822f6c63c41b9116cb9c614e0575aee` with stable Rust 1.100.1. It passed compilation, 26 unit tests, 3 integration tests, release build and feature-tree guard. Its formatter audit was explicitly non-blocking and emitted diffs; that historical formatter result is superseded by the blocking clean formatting check in run 47026750777.
 
-The implementation was subsequently merged to `main` as `85aa172c3641ac0a24a1c2d997918dd2187a252f`. Stage 05.1 adds the reproducibility, formatting, MSRV and documentation close-out on a separate PR branch; it has not been merged as of this audit.
+The earlier Stage 05.1 workflow run [47025534079](https://github.com/raynottt/shiori/actions/runs/47025534079) has event head `5258ca39bf62c9706f8ac2e6d59ecd4f067f7327` in GitHub metadata. Although its jobs completed successfully, the workflow used a moving branch ref for checkout and did not log the resolved source SHA for the stable/MSRV jobs. The later `ca3dd31f59ea8eecb24cb1ccea5f23af01fcce93` commit is recorded as the lockfile-generation/rustfmt commit; this audit does not attribute the earlier run's code checks to that exact SHA.
+
+The implementation was subsequently merged to `main` as `85aa172c3641ac0a24a1c2d997918dd2187a252f`. Stage 05.1 adds the reproducibility, formatting, MSRV and documentation close-out on a separate PR branch; PR #3 remains open and unmerged.
 
 ## SQLite build and licensing notes
 
