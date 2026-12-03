@@ -432,7 +432,7 @@ impl<'connection> StorageRepository<'connection> {
         })?;
         let now =
             UtcTimestamp::now().map_err(|error| DatabaseError::InvalidInput(error.to_string()))?;
-        let tx = self.connection.unchecked_transaction()?;
+        let tx = self.connection.unchecked_transaction_with_behavior(TransactionBehavior::Immediate)?;
         let job_state: Option<String> = tx
             .query_row(
                 "SELECT state FROM import_jobs WHERE id = ?1",
@@ -510,7 +510,7 @@ impl<'connection> StorageRepository<'connection> {
     /// in one SQLite transaction. Repeating this after a crash is safe.
     pub fn complete_import(&self, job_id: &str) -> Result<StoredAsset, DatabaseError> {
         validate_text("import job ID", job_id, 128)?;
-        let tx = self.connection.unchecked_transaction()?;
+        let tx = self.connection.unchecked_transaction_with_behavior(TransactionBehavior::Immediate)?;
         let job = tx
             .query_row(
                 "SELECT id, state, source_path, staging_path, expected_hash, byte_size,
@@ -681,7 +681,7 @@ impl<'connection> StorageRepository<'connection> {
 
     /// Changes state to pending_delete only after checking all authoritative references and active jobs.
     pub fn begin_asset_delete(&self, asset_id: AssetId) -> Result<(), DatabaseError> {
-        let tx = self.connection.unchecked_transaction()?;
+        let tx = self.connection.unchecked_transaction_with_behavior(TransactionBehavior::Immediate)?;
         let refs: i64 = tx.query_row(
             "SELECT count(*) FROM mod_assets WHERE asset_id = ?1",
             [asset_id],
@@ -763,7 +763,7 @@ impl<'connection> StorageRepository<'connection> {
     }
 
     pub fn set_initial_storage_root_json(&self, root_json: &str) -> Result<bool, DatabaseError> {
-        let tx = self.connection.unchecked_transaction()?;
+        let tx = self.connection.unchecked_transaction_with_behavior(TransactionBehavior::Immediate)?;
         let already_set: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM settings WHERE setting_key = ?1)",
             [SETTING_ROOT],
@@ -784,7 +784,7 @@ impl<'connection> StorageRepository<'connection> {
         expected_root_json: &str,
         replacement_root_json: &str,
     ) -> Result<bool, DatabaseError> {
-        let tx = self.connection.unchecked_transaction()?;
+        let tx = self.connection.unchecked_transaction_with_behavior(TransactionBehavior::Immediate)?;
         let current: Option<String> = tx
             .query_row(
                 "SELECT value_json FROM settings WHERE setting_key = ?1",
@@ -821,7 +821,7 @@ impl<'connection> StorageRepository<'connection> {
         target_json: &str,
         state_json: &str,
     ) -> Result<(), DatabaseError> {
-        let tx = self.connection.unchecked_transaction()?;
+        let tx = self.connection.unchecked_transaction_with_behavior(TransactionBehavior::Immediate)?;
         let existing: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM settings WHERE setting_key = ?1)",
             [SETTING_RELOCATION_ID],
@@ -841,7 +841,7 @@ impl<'connection> StorageRepository<'connection> {
     }
 
     pub fn update_relocation_state(&self, state_json: &str) -> Result<(), DatabaseError> {
-        let tx = self.connection.unchecked_transaction()?;
+        let tx = self.connection.unchecked_transaction_with_behavior(TransactionBehavior::Immediate)?;
         let exists: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM settings WHERE setting_key = ?1)",
             [SETTING_RELOCATION_ID],
@@ -858,7 +858,7 @@ impl<'connection> StorageRepository<'connection> {
     }
 
     pub fn activate_relocation(&self, root_json: &str) -> Result<(), DatabaseError> {
-        let tx = self.connection.unchecked_transaction()?;
+        let tx = self.connection.unchecked_transaction_with_behavior(TransactionBehavior::Immediate)?;
         upsert_setting(&tx, SETTING_ROOT, root_json)?;
         tx.execute(
             "DELETE FROM settings WHERE setting_key IN (?1, ?2, ?3, ?4)",
