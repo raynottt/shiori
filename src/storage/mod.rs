@@ -12,8 +12,8 @@ pub use engine::{
 };
 pub use error::StorageError;
 pub use worker::{
-    OperationTicket, StorageEvent, StorageOutcome, StorageWorker,
-    STORAGE_COMMAND_QUEUE_CAPACITY, STORAGE_EVENT_QUEUE_CAPACITY,
+    OperationTicket, STORAGE_COMMAND_QUEUE_CAPACITY, STORAGE_EVENT_QUEUE_CAPACITY, StorageEvent,
+    StorageOutcome, StorageWorker,
 };
 
 /// Fixed allocation used by import, relocation, and verification streams.

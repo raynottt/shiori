@@ -32,8 +32,9 @@ impl StorageRoot {
         let metadata = fs::symlink_metadata(path)
             .map_err(|source| StorageError::io("inspect selected storage root", path, source))?;
         ensure_real_directory(path, &metadata)?;
-        let canonical = fs::canonicalize(path)
-            .map_err(|source| StorageError::io("canonicalize selected storage root", path, source))?;
+        let canonical = fs::canonicalize(path).map_err(|source| {
+            StorageError::io("canonicalize selected storage root", path, source)
+        })?;
         Self::ensure_layout(canonical, true)
     }
 
@@ -42,8 +43,9 @@ impl StorageRoot {
         let metadata = fs::symlink_metadata(path)
             .map_err(|source| StorageError::StorageUnavailable(path.to_path_buf()))?;
         ensure_real_directory(path, &metadata)?;
-        let canonical = fs::canonicalize(path)
-            .map_err(|source| StorageError::io("canonicalize configured storage root", path, source))?;
+        let canonical = fs::canonicalize(path).map_err(|source| {
+            StorageError::io("canonicalize configured storage root", path, source)
+        })?;
         Self::ensure_layout(canonical, false)
     }
 
@@ -99,7 +101,11 @@ impl StorageRoot {
         Ok(format!("{CONTROL_DIR}/staging/{job_id}.part"))
     }
 
-    pub(super) fn stage_from_journal(&self, job_id: &str, stored: Option<&str>) -> Result<PathBuf, StorageError> {
+    pub(super) fn stage_from_journal(
+        &self,
+        job_id: &str,
+        stored: Option<&str>,
+    ) -> Result<PathBuf, StorageError> {
         let expected = Self::relative_stage_path(job_id)?;
         if stored != Some(expected.as_str()) {
             return Err(StorageError::InvalidPath(format!(
@@ -111,28 +117,41 @@ impl StorageRoot {
         Ok(path)
     }
 
-    pub(super) fn relocation_stage_path(&self, relocation_id: &str, asset_id: AssetId) -> Result<PathBuf, StorageError> {
+    pub(super) fn relocation_stage_path(
+        &self,
+        relocation_id: &str,
+        asset_id: AssetId,
+    ) -> Result<PathBuf, StorageError> {
         validate_identifier(relocation_id)?;
-        Ok(self.staging.join(format!("relocate-{relocation_id}-{}.part", asset_id.get())))
+        Ok(self
+            .staging
+            .join(format!("relocate-{relocation_id}-{}.part", asset_id.get())))
     }
 
     pub(super) fn trash_path(&self, asset_id: AssetId, hash: &[u8; 32]) -> PathBuf {
-        self.trash.join(format!("{}-{}.trash", asset_id.get(), encode_hash(hash)))
+        self.trash
+            .join(format!("{}-{}.trash", asset_id.get(), encode_hash(hash)))
     }
 
     pub(super) fn ensure_object_parent(&self, hash: &[u8; 32]) -> Result<PathBuf, StorageError> {
         let path = self.object_path(hash);
-        let parent = path.parent().ok_or_else(|| StorageError::InvalidPath("object path has no parent".to_owned()))?;
+        let parent = path
+            .parent()
+            .ok_or_else(|| StorageError::InvalidPath("object path has no parent".to_owned()))?;
         ensure_directory(parent)?;
         self.ensure_contained(&path)?;
         Ok(path)
     }
 
     pub(super) fn ensure_contained(&self, path: &Path) -> Result<(), StorageError> {
-        let relative = path.strip_prefix(&self.canonical)
+        let relative = path
+            .strip_prefix(&self.canonical)
             .map_err(|_| StorageError::UnsafePath(path.to_path_buf()))?;
         if relative.components().any(|component| {
-            matches!(component, Component::ParentDir | Component::RootDir | Component::Prefix(_))
+            matches!(
+                component,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
         }) {
             return Err(StorageError::UnsafePath(path.to_path_buf()));
         }
@@ -145,7 +164,9 @@ impl StorageRoot {
             match fs::symlink_metadata(&current) {
                 Ok(value) => ensure_not_link_or_reparse(&current, &value)?,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
-                Err(source) => return Err(StorageError::io("inspect managed path", &current, source)),
+                Err(source) => {
+                    return Err(StorageError::io("inspect managed path", &current, source));
+                }
             }
         }
         Ok(())
@@ -180,10 +201,17 @@ impl StorageRoot {
 
 pub(super) fn validate_user_root_path(path: &Path) -> Result<(), StorageError> {
     if !path.is_absolute() {
-        return Err(StorageError::InvalidPath("storage root must be an absolute path".to_owned()));
+        return Err(StorageError::InvalidPath(
+            "storage root must be an absolute path".to_owned(),
+        ));
     }
-    if path.components().any(|component| matches!(component, Component::ParentDir)) {
-        return Err(StorageError::InvalidPath("storage root must not contain parent traversal".to_owned()));
+    if path
+        .components()
+        .any(|component| matches!(component, Component::ParentDir))
+    {
+        return Err(StorageError::InvalidPath(
+            "storage root must not contain parent traversal".to_owned(),
+        ));
     }
 
     #[cfg(windows)]
@@ -193,7 +221,8 @@ pub(super) fn validate_user_root_path(path: &Path) -> Result<(), StorageError> {
             match prefix.kind() {
                 Prefix::UNC(..) | Prefix::VerbatimUNC(..) | Prefix::DeviceNS(..) => {
                     return Err(StorageError::InvalidPath(
-                        "network and device namespace paths are not supported as storage roots".to_owned(),
+                        "network and device namespace paths are not supported as storage roots"
+                            .to_owned(),
                     ));
                 }
                 _ => {}
@@ -206,9 +235,13 @@ pub(super) fn validate_user_root_path(path: &Path) -> Result<(), StorageError> {
 pub(super) fn validate_identifier(value: &str) -> Result<(), StorageError> {
     if value.is_empty()
         || value.len() > 96
-        || !value.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
     {
-        return Err(StorageError::InvalidPath("operation ID contains unsafe path characters".to_owned()));
+        return Err(StorageError::InvalidPath(
+            "operation ID contains unsafe path characters".to_owned(),
+        ));
     }
     Ok(())
 }
@@ -288,7 +321,9 @@ pub(super) fn encode_json_string(value: &str) -> String {
 pub(super) fn decode_json_string(value: &str) -> Result<String, StorageError> {
     let bytes = value.as_bytes();
     if bytes.len() < 2 || bytes[0] != b'"' || bytes[bytes.len() - 1] != b'"' {
-        return Err(StorageError::InvalidStorageSetting("expected a JSON string".to_owned()));
+        return Err(StorageError::InvalidStorageSetting(
+            "expected a JSON string".to_owned(),
+        ));
     }
 
     let mut index = 1;
@@ -297,11 +332,14 @@ pub(super) fn decode_json_string(value: &str) -> Result<String, StorageError> {
     while index < end {
         let byte = bytes[index];
         if byte == b'"' {
-            return Err(StorageError::InvalidStorageSetting("unexpected quote in JSON string".to_owned()));
+            return Err(StorageError::InvalidStorageSetting(
+                "unexpected quote in JSON string".to_owned(),
+            ));
         }
         if byte != b'\\' {
-            let tail = std::str::from_utf8(&bytes[index..end])
-                .map_err(|_| StorageError::InvalidStorageSetting("storage path is not valid UTF-8".to_owned()))?;
+            let tail = std::str::from_utf8(&bytes[index..end]).map_err(|_| {
+                StorageError::InvalidStorageSetting("storage path is not valid UTF-8".to_owned())
+            })?;
             let character = tail.chars().next().ok_or_else(|| {
                 StorageError::InvalidStorageSetting("truncated UTF-8 sequence".to_owned())
             })?;
@@ -312,7 +350,9 @@ pub(super) fn decode_json_string(value: &str) -> Result<String, StorageError> {
 
         index += 1;
         if index >= end {
-            return Err(StorageError::InvalidStorageSetting("truncated JSON escape".to_owned()));
+            return Err(StorageError::InvalidStorageSetting(
+                "truncated JSON escape".to_owned(),
+            ));
         }
         match bytes[index] {
             b'"' => output.push('"'),
@@ -328,24 +368,36 @@ pub(super) fn decode_json_string(value: &str) -> Result<String, StorageError> {
                 index += 4;
                 let scalar = if (0xd800..=0xdbff).contains(&first) {
                     if index + 6 >= end || bytes[index + 1] != b'\\' || bytes[index + 2] != b'u' {
-                        return Err(StorageError::InvalidStorageSetting("unpaired high surrogate in storage path".to_owned()));
+                        return Err(StorageError::InvalidStorageSetting(
+                            "unpaired high surrogate in storage path".to_owned(),
+                        ));
                     }
                     let second = parse_json_hex4(bytes, index + 3, end)?;
                     if !(0xdc00..=0xdfff).contains(&second) {
-                        return Err(StorageError::InvalidStorageSetting("invalid low surrogate in storage path".to_owned()));
+                        return Err(StorageError::InvalidStorageSetting(
+                            "invalid low surrogate in storage path".to_owned(),
+                        ));
                     }
                     index += 6;
                     0x10000 + (((first - 0xd800) as u32) << 10) + (second - 0xdc00) as u32
                 } else if (0xdc00..=0xdfff).contains(&first) {
-                    return Err(StorageError::InvalidStorageSetting("unpaired low surrogate in storage path".to_owned()));
+                    return Err(StorageError::InvalidStorageSetting(
+                        "unpaired low surrogate in storage path".to_owned(),
+                    ));
                 } else {
                     first as u32
                 };
                 output.push(char::from_u32(scalar).ok_or_else(|| {
-                    StorageError::InvalidStorageSetting("invalid unicode escape in storage path".to_owned())
+                    StorageError::InvalidStorageSetting(
+                        "invalid unicode escape in storage path".to_owned(),
+                    )
                 })?);
             }
-            _ => return Err(StorageError::InvalidStorageSetting("unknown JSON escape in storage path".to_owned())),
+            _ => {
+                return Err(StorageError::InvalidStorageSetting(
+                    "unknown JSON escape in storage path".to_owned(),
+                ));
+            }
         }
         index += 1;
     }
@@ -354,7 +406,9 @@ pub(super) fn decode_json_string(value: &str) -> Result<String, StorageError> {
 
 fn parse_json_hex4(bytes: &[u8], start: usize, end: usize) -> Result<u16, StorageError> {
     if start + 4 > end {
-        return Err(StorageError::InvalidStorageSetting("truncated unicode escape in storage path".to_owned()));
+        return Err(StorageError::InvalidStorageSetting(
+            "truncated unicode escape in storage path".to_owned(),
+        ));
     }
     let mut value = 0_u16;
     for byte in &bytes[start..start + 4] {
@@ -365,16 +419,26 @@ fn parse_json_hex4(bytes: &[u8], start: usize, end: usize) -> Result<u16, Storag
             b'0'..=b'9' => u16::from(*byte - b'0'),
             b'a'..=b'f' => u16::from(*byte - b'a' + 10),
             b'A'..=b'F' => u16::from(*byte - b'A' + 10),
-            _ => return Err(StorageError::InvalidStorageSetting("invalid unicode escape in storage path".to_owned())),
+            _ => {
+                return Err(StorageError::InvalidStorageSetting(
+                    "invalid unicode escape in storage path".to_owned(),
+                ));
+            }
         };
     }
     Ok(value)
 }
 
-pub(super) fn resolve_relative_object_path(root: &StorageRoot, relative: &str, expected_hash: &[u8; 32]) -> Result<PathBuf, StorageError> {
+pub(super) fn resolve_relative_object_path(
+    root: &StorageRoot,
+    relative: &str,
+    expected_hash: &[u8; 32],
+) -> Result<PathBuf, StorageError> {
     let expected = StorageRoot::relative_object_path(expected_hash);
     if relative != expected {
-        return Err(StorageError::InvalidPath("stored asset path does not match its content hash".to_owned()));
+        return Err(StorageError::InvalidPath(
+            "stored asset path does not match its content hash".to_owned(),
+        ));
     }
     let path = root.object_path(expected_hash);
     root.ensure_contained(&path)?;
@@ -398,7 +462,10 @@ mod tests {
     fn json_storage_paths_round_trip_quotes_unicode_and_windows_separators() {
         let path = r#"D:\Games & Mods\SHIORI "Archive" 日本語"#;
         let encoded = encode_json_string(path);
-        assert_eq!(decode_json_string(&encoded).expect("decode JSON path"), path);
+        assert_eq!(
+            decode_json_string(&encoded).expect("decode JSON path"),
+            path
+        );
     }
 
     #[test]

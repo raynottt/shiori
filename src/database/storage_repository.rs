@@ -1,6 +1,6 @@
 use rusqlite::{
-    types::{Type, ValueRef},
     Connection, OptionalExtension, Row, Transaction, TransactionBehavior,
+    types::{Type, ValueRef},
 };
 
 use super::{
@@ -186,12 +186,16 @@ impl<'connection> StorageRepository<'connection> {
         validate_text("import job ID", &new_job.id, 128)?;
         validate_text("import source path", &new_job.source_path, 32_768)?;
         validate_text("import staging path", &new_job.staging_path, 512)?;
-        validate_optional_role(new_job.target_mod_id, new_job.asset_role, new_job.original_name.as_deref())?;
+        validate_optional_role(
+            new_job.target_mod_id,
+            new_job.asset_role,
+            new_job.original_name.as_deref(),
+        )?;
         if let Some(name) = new_job.original_name.as_deref() {
             validate_text("original filename", name, 512)?;
         }
-        let now = UtcTimestamp::now()
-            .map_err(|error| DatabaseError::InvalidInput(error.to_string()))?;
+        let now =
+            UtcTimestamp::now().map_err(|error| DatabaseError::InvalidInput(error.to_string()))?;
         self.connection.execute(
             "INSERT INTO import_jobs
                 (id, state, source_path, staging_path, target_mod_id, asset_role, original_name,
@@ -207,8 +211,9 @@ impl<'connection> StorageRepository<'connection> {
                 now,
             ),
         )?;
-        self.get_import_job(&new_job.id)?
-            .ok_or_else(|| DatabaseError::InvalidInput("created import job could not be read".to_owned()))
+        self.get_import_job(&new_job.id)?.ok_or_else(|| {
+            DatabaseError::InvalidInput("created import job could not be read".to_owned())
+        })
     }
 
     pub fn get_import_job(&self, id: &str) -> Result<Option<ImportJob>, DatabaseError> {
@@ -225,7 +230,10 @@ impl<'connection> StorageRepository<'connection> {
             .map_err(DatabaseError::from_sqlite)
     }
 
-    pub fn list_incomplete_import_jobs(&self, limit: usize) -> Result<Vec<ImportJob>, DatabaseError> {
+    pub fn list_incomplete_import_jobs(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<ImportJob>, DatabaseError> {
         let limit = checked_limit(limit)?;
         let mut statement = self.connection.prepare(
             "SELECT id, state, source_path, staging_path, expected_hash, byte_size,
@@ -236,10 +244,14 @@ impl<'connection> StorageRepository<'connection> {
              ORDER BY updated_at ASC, id ASC LIMIT ?1",
         )?;
         let rows = statement.query_map([limit], map_import_job)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(DatabaseError::from_sqlite)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(DatabaseError::from_sqlite)
     }
 
-    pub fn list_terminal_import_jobs_with_staging(&self, limit: usize) -> Result<Vec<ImportJob>, DatabaseError> {
+    pub fn list_terminal_import_jobs_with_staging(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<ImportJob>, DatabaseError> {
         let limit = checked_limit(limit)?;
         let mut statement = self.connection.prepare(
             "SELECT id, state, source_path, staging_path, expected_hash, byte_size,
@@ -250,7 +262,8 @@ impl<'connection> StorageRepository<'connection> {
              ORDER BY updated_at ASC, id ASC LIMIT ?1",
         )?;
         let rows = statement.query_map([limit], map_import_job)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(DatabaseError::from_sqlite)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(DatabaseError::from_sqlite)
     }
 
     /// Clears a staging reference only after the exact journal-owned file was removed.
@@ -258,7 +271,11 @@ impl<'connection> StorageRepository<'connection> {
         let changed = self.connection.execute(
             "UPDATE import_jobs SET staging_path = NULL, updated_at = ?1
              WHERE id = ?2 AND state IN ('committed', 'cancelled', 'failed')",
-            (UtcTimestamp::now().map_err(|error| DatabaseError::InvalidInput(error.to_string()))?, id),
+            (
+                UtcTimestamp::now()
+                    .map_err(|error| DatabaseError::InvalidInput(error.to_string()))?,
+                id,
+            ),
         )?;
         if changed == 0 {
             return Err(DatabaseError::InvalidInput(format!(
@@ -282,20 +299,13 @@ impl<'connection> StorageRepository<'connection> {
              ORDER BY updated_at DESC, id ASC LIMIT ?2",
         )?;
         let rows = statement.query_map((asset_id, limit), map_import_job)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(DatabaseError::from_sqlite)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(DatabaseError::from_sqlite)
     }
 
     pub fn mark_import_copying(&self, id: &str, staging_path: &str) -> Result<(), DatabaseError> {
         validate_text("staging path", staging_path, 512)?;
-        self.update_job_state(
-            id,
-            "copying",
-            Some(staging_path),
-            None,
-            None,
-            None,
-            None,
-        )
+        self.update_job_state(id, "copying", Some(staging_path), None, None, None, None)
     }
 
     pub fn mark_import_staged(
@@ -306,8 +316,9 @@ impl<'connection> StorageRepository<'connection> {
         byte_size: u64,
     ) -> Result<(), DatabaseError> {
         validate_text("staging path", staging_path, 512)?;
-        let byte_size = i64::try_from(byte_size)
-            .map_err(|_| DatabaseError::InvalidInput("asset exceeds SQLite signed byte-size range".to_owned()))?;
+        let byte_size = i64::try_from(byte_size).map_err(|_| {
+            DatabaseError::InvalidInput("asset exceeds SQLite signed byte-size range".to_owned())
+        })?;
         self.update_job_state(
             id,
             "staged",
@@ -325,7 +336,15 @@ impl<'connection> StorageRepository<'connection> {
         code: &str,
         detail: &str,
     ) -> Result<(), DatabaseError> {
-        self.update_job_state(id, "needs_recovery", None, None, None, Some(code), Some(detail))
+        self.update_job_state(
+            id,
+            "needs_recovery",
+            None,
+            None,
+            None,
+            Some(code),
+            Some(detail),
+        )
     }
 
     pub fn mark_import_failed(
@@ -338,7 +357,15 @@ impl<'connection> StorageRepository<'connection> {
     }
 
     pub fn mark_import_cancelled(&self, id: &str) -> Result<(), DatabaseError> {
-        self.update_job_state(id, "cancelled", None, None, None, Some("cancelled"), Some("cancelled by caller"))
+        self.update_job_state(
+            id,
+            "cancelled",
+            None,
+            None,
+            None,
+            Some("cancelled"),
+            Some("cancelled by caller"),
+        )
     }
 
     fn update_job_state(
@@ -358,8 +385,8 @@ impl<'connection> StorageRepository<'connection> {
         if let Some(value) = error_detail {
             validate_text("import error detail", value, 16_384)?;
         }
-        let now = UtcTimestamp::now()
-            .map_err(|error| DatabaseError::InvalidInput(error.to_string()))?;
+        let now =
+            UtcTimestamp::now().map_err(|error| DatabaseError::InvalidInput(error.to_string()))?;
         let changed = self.connection.execute(
             "UPDATE import_jobs
              SET state = ?1,
@@ -370,10 +397,21 @@ impl<'connection> StorageRepository<'connection> {
                  error_detail = ?6,
                  updated_at = ?7
              WHERE id = ?8",
-            (state, staging_path, hash.map(|value| value.as_slice()), byte_size, error_code, error_detail, now, id),
+            (
+                state,
+                staging_path,
+                hash.map(|value| value.as_slice()),
+                byte_size,
+                error_code,
+                error_detail,
+                now,
+                id,
+            ),
         )?;
         if changed == 0 {
-            return Err(DatabaseError::InvalidInput(format!("import job {id} does not exist")));
+            return Err(DatabaseError::InvalidInput(format!(
+                "import job {id} does not exist"
+            )));
         }
         Ok(())
     }
@@ -389,18 +427,28 @@ impl<'connection> StorageRepository<'connection> {
     ) -> Result<StoredAsset, DatabaseError> {
         validate_text("import job ID", job_id, 128)?;
         validate_text("asset relative path", relative_path, 512)?;
-        let byte_size = i64::try_from(byte_size)
-            .map_err(|_| DatabaseError::InvalidInput("asset exceeds SQLite signed byte-size range".to_owned()))?;
-        let now = UtcTimestamp::now()
-            .map_err(|error| DatabaseError::InvalidInput(error.to_string()))?;
+        let byte_size = i64::try_from(byte_size).map_err(|_| {
+            DatabaseError::InvalidInput("asset exceeds SQLite signed byte-size range".to_owned())
+        })?;
+        let now =
+            UtcTimestamp::now().map_err(|error| DatabaseError::InvalidInput(error.to_string()))?;
         let tx = self.connection.unchecked_transaction()?;
         let job_state: Option<String> = tx
-            .query_row("SELECT state FROM import_jobs WHERE id = ?1", [job_id], |row| row.get(0))
+            .query_row(
+                "SELECT state FROM import_jobs WHERE id = ?1",
+                [job_id],
+                |row| row.get(0),
+            )
             .optional()?;
         let Some(job_state) = job_state else {
-            return Err(DatabaseError::InvalidInput(format!("import job {job_id} does not exist")));
+            return Err(DatabaseError::InvalidInput(format!(
+                "import job {job_id} does not exist"
+            )));
         };
-        if !matches!(job_state.as_str(), "staged" | "finalizing" | "needs_recovery") {
+        if !matches!(
+            job_state.as_str(),
+            "staged" | "finalizing" | "needs_recovery"
+        ) {
             return Err(DatabaseError::InvalidInput(format!(
                 "import job {job_id} cannot finalize from state {job_state}"
             )));
@@ -436,7 +484,14 @@ impl<'connection> StorageRepository<'connection> {
                  resulting_asset_id = ?3, staging_path = COALESCE(staging_path, ?4),
                  error_code = NULL, error_detail = NULL, updated_at = ?5
              WHERE id = ?6",
-            (hash.as_slice(), byte_size, asset.id, relative_staging_from_job(&tx, job_id)?, now, job_id),
+            (
+                hash.as_slice(),
+                byte_size,
+                asset.id,
+                relative_staging_from_job(&tx, job_id)?,
+                now,
+                job_id,
+            ),
         )?;
         tx.commit()?;
         Ok(asset)
@@ -447,17 +502,23 @@ impl<'connection> StorageRepository<'connection> {
     pub fn complete_import(&self, job_id: &str) -> Result<StoredAsset, DatabaseError> {
         validate_text("import job ID", job_id, 128)?;
         let tx = self.connection.unchecked_transaction()?;
-        let job = tx.query_row(
-            "SELECT id, state, source_path, staging_path, expected_hash, byte_size,
+        let job = tx
+            .query_row(
+                "SELECT id, state, source_path, staging_path, expected_hash, byte_size,
                     resulting_asset_id, target_mod_id, asset_role, original_name,
                     error_code, error_detail, created_at, updated_at
              FROM import_jobs WHERE id = ?1",
-            [job_id],
-            map_import_job,
-        ).optional()?.ok_or_else(|| DatabaseError::InvalidInput(format!("import job {job_id} does not exist")))?;
+                [job_id],
+                map_import_job,
+            )
+            .optional()?
+            .ok_or_else(|| {
+                DatabaseError::InvalidInput(format!("import job {job_id} does not exist"))
+            })?;
 
-        let asset_id = job.resulting_asset_id
-            .ok_or_else(|| DatabaseError::InvalidInput(format!("import job {job_id} has no resulting asset")))?;
+        let asset_id = job.resulting_asset_id.ok_or_else(|| {
+            DatabaseError::InvalidInput(format!("import job {job_id} has no resulting asset"))
+        })?;
         let asset = tx.query_row(
             "SELECT id, content_hash, byte_size, relative_path, state, created_at, verified_at
              FROM stored_assets WHERE id = ?1",
@@ -466,33 +527,47 @@ impl<'connection> StorageRepository<'connection> {
         )?;
         if let Some(hash) = job.expected_hash {
             if hash != asset.content_hash {
-                return Err(DatabaseError::InvalidInput("journal hash does not match stored asset identity".to_owned()));
+                return Err(DatabaseError::InvalidInput(
+                    "journal hash does not match stored asset identity".to_owned(),
+                ));
             }
         }
         if let Some(size) = job.byte_size {
             if size != asset.byte_size {
-                return Err(DatabaseError::InvalidInput("journal size does not match stored asset metadata".to_owned()));
+                return Err(DatabaseError::InvalidInput(
+                    "journal size does not match stored asset metadata".to_owned(),
+                ));
             }
         }
         if asset.state == StoredAssetState::PendingDelete {
-            return Err(DatabaseError::InvalidInput("cannot finalize an asset pending deletion".to_owned()));
+            return Err(DatabaseError::InvalidInput(
+                "cannot finalize an asset pending deletion".to_owned(),
+            ));
         }
 
-        if let (Some(mod_id), Some(role), Some(original_name)) =
-            (job.target_mod_id, job.asset_role, job.original_name.as_deref())
-        {
+        if let (Some(mod_id), Some(role), Some(original_name)) = (
+            job.target_mod_id,
+            job.asset_role,
+            job.original_name.as_deref(),
+        ) {
             validate_text("original filename", original_name, 512)?;
             tx.execute(
                 "INSERT INTO mod_assets (mod_id, asset_id, role, original_name, added_at)
                  VALUES (?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT(mod_id, asset_id, role) DO NOTHING",
-                (mod_id, asset_id, role.as_str(), original_name, UtcTimestamp::now()
-                    .map_err(|error| DatabaseError::InvalidInput(error.to_string()))?),
+                (
+                    mod_id,
+                    asset_id,
+                    role.as_str(),
+                    original_name,
+                    UtcTimestamp::now()
+                        .map_err(|error| DatabaseError::InvalidInput(error.to_string()))?,
+                ),
             )?;
         }
 
-        let verified_at = UtcTimestamp::now()
-            .map_err(|error| DatabaseError::InvalidInput(error.to_string()))?;
+        let verified_at =
+            UtcTimestamp::now().map_err(|error| DatabaseError::InvalidInput(error.to_string()))?;
         tx.execute(
             "UPDATE stored_assets SET state = 'available', verified_at = ?1 WHERE id = ?2",
             (verified_at, asset_id),
@@ -524,7 +599,10 @@ impl<'connection> StorageRepository<'connection> {
             .map_err(DatabaseError::from_sqlite)
     }
 
-    pub fn find_asset_by_hash(&self, hash: &[u8; 32]) -> Result<Option<StoredAsset>, DatabaseError> {
+    pub fn find_asset_by_hash(
+        &self,
+        hash: &[u8; 32],
+    ) -> Result<Option<StoredAsset>, DatabaseError> {
         self.connection
             .query_row(
                 "SELECT id, content_hash, byte_size, relative_path, state, created_at, verified_at
@@ -548,10 +626,14 @@ impl<'connection> StorageRepository<'connection> {
              ORDER BY id ASC LIMIT ?2",
         )?;
         let rows = statement.query_map((after_id, limit), map_stored_asset)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(DatabaseError::from_sqlite)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(DatabaseError::from_sqlite)
     }
 
-    pub fn list_unreferenced_assets(&self, limit: usize) -> Result<Vec<StoredAsset>, DatabaseError> {
+    pub fn list_unreferenced_assets(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<StoredAsset>, DatabaseError> {
         let limit = checked_limit(limit)?;
         let mut statement = self.connection.prepare(
             "SELECT a.id, a.content_hash, a.byte_size, a.relative_path, a.state, a.created_at, a.verified_at
@@ -566,7 +648,8 @@ impl<'connection> StorageRepository<'connection> {
              ORDER BY a.id ASC LIMIT ?1",
         )?;
         let rows = statement.query_map([limit], map_stored_asset)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(DatabaseError::from_sqlite)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(DatabaseError::from_sqlite)
     }
 
     pub fn asset_reference_count(&self, asset_id: AssetId) -> Result<u64, DatabaseError> {
@@ -575,7 +658,8 @@ impl<'connection> StorageRepository<'connection> {
             [asset_id],
             |row| row.get(0),
         )?;
-        u64::try_from(count).map_err(|_| DatabaseError::InvalidInput("negative asset reference count".to_owned()))
+        u64::try_from(count)
+            .map_err(|_| DatabaseError::InvalidInput("negative asset reference count".to_owned()))
     }
 
     /// Changes state to pending_delete only after checking all authoritative references and active jobs.
@@ -587,7 +671,10 @@ impl<'connection> StorageRepository<'connection> {
             |row| row.get(0),
         )?;
         if refs != 0 {
-            return Err(DatabaseError::InvalidInput(format!("asset {} still has {refs} mod references", asset_id.get())));
+            return Err(DatabaseError::InvalidInput(format!(
+                "asset {} still has {refs} mod references",
+                asset_id.get()
+            )));
         }
         let active_jobs: i64 = tx.query_row(
             "SELECT count(*) FROM import_jobs
@@ -597,7 +684,10 @@ impl<'connection> StorageRepository<'connection> {
             |row| row.get(0),
         )?;
         if active_jobs != 0 {
-            return Err(DatabaseError::InvalidInput(format!("asset {} is used by an active import", asset_id.get())));
+            return Err(DatabaseError::InvalidInput(format!(
+                "asset {} is used by an active import",
+                asset_id.get()
+            )));
         }
         let changed = tx.execute(
             "UPDATE stored_assets SET state = 'pending_delete' WHERE id = ?1 AND state = 'available'",
@@ -612,13 +702,20 @@ impl<'connection> StorageRepository<'connection> {
             if !exists {
                 return Err(DatabaseError::not_found(EntityKind::Asset, asset_id.get()));
             }
-            return Err(DatabaseError::InvalidInput(format!("asset {} is not available for deletion", asset_id.get())));
+            return Err(DatabaseError::InvalidInput(format!(
+                "asset {} is not available for deletion",
+                asset_id.get()
+            )));
         }
         tx.commit()?;
         Ok(())
     }
 
-    pub fn set_asset_state(&self, asset_id: AssetId, state: StoredAssetState) -> Result<(), DatabaseError> {
+    pub fn set_asset_state(
+        &self,
+        asset_id: AssetId,
+        state: StoredAssetState,
+    ) -> Result<(), DatabaseError> {
         let changed = self.connection.execute(
             "UPDATE stored_assets SET state = ?1 WHERE id = ?2",
             (state.as_str(), asset_id),
@@ -629,7 +726,11 @@ impl<'connection> StorageRepository<'connection> {
         Ok(())
     }
 
-    pub fn mark_asset_verified(&self, asset_id: AssetId, verified_at: UtcTimestamp) -> Result<(), DatabaseError> {
+    pub fn mark_asset_verified(
+        &self,
+        asset_id: AssetId,
+        verified_at: UtcTimestamp,
+    ) -> Result<(), DatabaseError> {
         let changed = self.connection.execute(
             "UPDATE stored_assets SET state = 'available', verified_at = ?1 WHERE id = ?2",
             (verified_at, asset_id),
@@ -687,7 +788,9 @@ impl<'connection> StorageRepository<'connection> {
             |row| row.get(0),
         )?;
         if existing {
-            return Err(DatabaseError::InvalidInput("a storage relocation is already journaled".to_owned()));
+            return Err(DatabaseError::InvalidInput(
+                "a storage relocation is already journaled".to_owned(),
+            ));
         }
         upsert_setting(&tx, SETTING_RELOCATION_ID, id_json)?;
         upsert_setting(&tx, SETTING_RELOCATION_SOURCE, source_json)?;
@@ -705,7 +808,9 @@ impl<'connection> StorageRepository<'connection> {
             |row| row.get(0),
         )?;
         if !exists {
-            return Err(DatabaseError::InvalidInput("no storage relocation is journaled".to_owned()));
+            return Err(DatabaseError::InvalidInput(
+                "no storage relocation is journaled".to_owned(),
+            ));
         }
         upsert_setting(&tx, SETTING_RELOCATION_STATE, state_json)?;
         tx.commit()?;
@@ -715,19 +820,26 @@ impl<'connection> StorageRepository<'connection> {
     pub fn activate_relocation(&self, root_json: &str) -> Result<(), DatabaseError> {
         let tx = self.connection.unchecked_transaction()?;
         upsert_setting(&tx, SETTING_ROOT, root_json)?;
-        tx.execute("DELETE FROM settings WHERE setting_key IN (?1, ?2, ?3, ?4)", (
-            SETTING_RELOCATION_ID,
-            SETTING_RELOCATION_SOURCE,
-            SETTING_RELOCATION_TARGET,
-            SETTING_RELOCATION_STATE,
-        ))?;
+        tx.execute(
+            "DELETE FROM settings WHERE setting_key IN (?1, ?2, ?3, ?4)",
+            (
+                SETTING_RELOCATION_ID,
+                SETTING_RELOCATION_SOURCE,
+                SETTING_RELOCATION_TARGET,
+                SETTING_RELOCATION_STATE,
+            ),
+        )?;
         tx.commit()?;
         Ok(())
     }
 
     fn setting_value(&self, key: &str) -> Result<Option<String>, DatabaseError> {
         self.connection
-            .query_row("SELECT value_json FROM settings WHERE setting_key = ?1", [key], |row| row.get(0))
+            .query_row(
+                "SELECT value_json FROM settings WHERE setting_key = ?1",
+                [key],
+                |row| row.get(0),
+            )
             .optional()
             .map_err(DatabaseError::from_sqlite)
     }
@@ -740,8 +852,8 @@ fn upsert_setting(tx: &Transaction<'_>, key: &str, value_json: &str) -> Result<(
             super::MAX_SETTING_BYTES
         )));
     }
-    let now = UtcTimestamp::now()
-        .map_err(|error| DatabaseError::InvalidInput(error.to_string()))?;
+    let now =
+        UtcTimestamp::now().map_err(|error| DatabaseError::InvalidInput(error.to_string()))?;
     tx.execute(
         "INSERT INTO settings (setting_key, value_json, updated_at) VALUES (?1, ?2, ?3)
          ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
@@ -758,47 +870,64 @@ fn validate_optional_role(
     match (target_mod_id, role, original_name) {
         (None, None, None) | (Some(_), Some(_), Some(_)) => Ok(()),
         _ => Err(DatabaseError::InvalidInput(
-            "mod association requires a mod ID, asset role and original filename together".to_owned(),
+            "mod association requires a mod ID, asset role and original filename together"
+                .to_owned(),
         )),
     }
 }
 
 fn validate_text(field: &str, value: &str, max_bytes: usize) -> Result<(), DatabaseError> {
     if value.trim().is_empty() {
-        return Err(DatabaseError::InvalidInput(format!("{field} must not be empty")));
+        return Err(DatabaseError::InvalidInput(format!(
+            "{field} must not be empty"
+        )));
     }
     if value.len() > max_bytes {
-        return Err(DatabaseError::InvalidInput(format!("{field} exceeds {max_bytes} bytes")));
+        return Err(DatabaseError::InvalidInput(format!(
+            "{field} exceeds {max_bytes} bytes"
+        )));
     }
     Ok(())
 }
 
 fn checked_limit(limit: usize) -> Result<i64, DatabaseError> {
     if !(1..=200).contains(&limit) {
-        return Err(DatabaseError::InvalidInput("storage query limit must be between 1 and 200".to_owned()));
+        return Err(DatabaseError::InvalidInput(
+            "storage query limit must be between 1 and 200".to_owned(),
+        ));
     }
-    i64::try_from(limit).map_err(|_| DatabaseError::InvalidInput("storage query limit is out of range".to_owned()))
+    i64::try_from(limit)
+        .map_err(|_| DatabaseError::InvalidInput("storage query limit is out of range".to_owned()))
 }
 
 fn relative_staging_from_job(tx: &Transaction<'_>, job_id: &str) -> Result<String, DatabaseError> {
-    tx.query_row("SELECT staging_path FROM import_jobs WHERE id = ?1", [job_id], |row| row.get(0))
-        .map_err(DatabaseError::from_sqlite)
+    tx.query_row(
+        "SELECT staging_path FROM import_jobs WHERE id = ?1",
+        [job_id],
+        |row| row.get(0),
+    )
+    .map_err(DatabaseError::from_sqlite)
 }
 
 fn invalid_column(index: usize, ty: Type, message: &str) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(
         index,
         ty,
-        Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, message.to_owned())),
+        Box::new(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            message.to_owned(),
+        )),
     )
 }
 
 fn parse_asset_state(value: &str) -> rusqlite::Result<StoredAssetState> {
-    StoredAssetState::parse(value).ok_or_else(|| invalid_column(4, Type::Text, "unknown stored asset state"))
+    StoredAssetState::parse(value)
+        .ok_or_else(|| invalid_column(4, Type::Text, "unknown stored asset state"))
 }
 
 fn parse_job_state(value: &str) -> rusqlite::Result<ImportJobState> {
-    ImportJobState::parse(value).ok_or_else(|| invalid_column(1, Type::Text, "unknown import job state"))
+    ImportJobState::parse(value)
+        .ok_or_else(|| invalid_column(1, Type::Text, "unknown import job state"))
 }
 
 fn parse_asset_role(value: &str) -> rusqlite::Result<AssetRole> {
@@ -807,13 +936,16 @@ fn parse_asset_role(value: &str) -> rusqlite::Result<AssetRole> {
 
 fn decode_hash(value: ValueRef<'_>, index: usize) -> rusqlite::Result<[u8; 32]> {
     let bytes = value.as_blob()?;
-    bytes.try_into().map_err(|_| invalid_column(index, Type::Blob, "stored BLAKE3 digest is not 32 bytes"))
+    bytes
+        .try_into()
+        .map_err(|_| invalid_column(index, Type::Blob, "stored BLAKE3 digest is not 32 bytes"))
 }
 
 fn map_stored_asset(row: &Row<'_>) -> rusqlite::Result<StoredAsset> {
     let hash = decode_hash(row.get_ref(1)?, 1)?;
     let size: i64 = row.get(2)?;
-    let byte_size = u64::try_from(size).map_err(|_| invalid_column(2, Type::Integer, "negative stored asset size"))?;
+    let byte_size = u64::try_from(size)
+        .map_err(|_| invalid_column(2, Type::Integer, "negative stored asset size"))?;
     let state_value: String = row.get(4)?;
     Ok(StoredAsset {
         id: row.get(0)?,
@@ -834,13 +966,13 @@ fn map_import_job(row: &Row<'_>) -> rusqlite::Result<ImportJob> {
     };
     let size: Option<i64> = row.get(5)?;
     let byte_size = size
-        .map(|value| u64::try_from(value).map_err(|_| invalid_column(5, Type::Integer, "negative import byte size")))
+        .map(|value| {
+            u64::try_from(value)
+                .map_err(|_| invalid_column(5, Type::Integer, "negative import byte size"))
+        })
         .transpose()?;
     let role_value: Option<String> = row.get(8)?;
-    let asset_role = role_value
-        .as_deref()
-        .map(parse_asset_role)
-        .transpose()?;
+    let asset_role = role_value.as_deref().map(parse_asset_role).transpose()?;
     Ok(ImportJob {
         id: row.get(0)?,
         state: parse_job_state(&state_value)?,

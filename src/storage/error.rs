@@ -54,7 +54,11 @@ impl fmt::Display for StorageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Database(source) => write!(f, "storage database operation failed: {source}"),
-            Self::Io { operation, path, source } => {
+            Self::Io {
+                operation,
+                path,
+                source,
+            } => {
                 write!(f, "could not {operation} {}: {source}", path.display())
             }
             Self::InvalidPath(reason) => write!(f, "invalid storage path: {reason}"),
@@ -64,19 +68,39 @@ impl fmt::Display for StorageError {
                 path.display()
             ),
             Self::UnsafePath(path) => {
-                write!(f, "managed path is a symlink, reparse point or unexpected file type: {}", path.display())
+                write!(
+                    f,
+                    "managed path is a symlink, reparse point or unexpected file type: {}",
+                    path.display()
+                )
             }
             Self::StorageNotConfigured => f.write_str("storage root has not been configured"),
-            Self::StorageUnavailable(path) => write!(f, "configured storage root is unavailable: {}", path.display()),
+            Self::StorageUnavailable(path) => write!(
+                f,
+                "configured storage root is unavailable: {}",
+                path.display()
+            ),
             Self::StorageRootAlreadyConfigured(path) => write!(
                 f,
                 "storage is already configured at {}; use relocation rather than replacing the active root",
                 path.display()
             ),
-            Self::InvalidStorageSetting(reason) => write!(f, "storage settings are invalid: {reason}"),
-            Self::InvalidAssetPath(id) => write!(f, "asset {} has an invalid or non-canonical relative path", id.get()),
-            Self::SourceNotRegular(path) => write!(f, "import source is not a regular file: {}", path.display()),
-            Self::SourceChanged(path) => write!(f, "source file changed while it was being imported: {}", path.display()),
+            Self::InvalidStorageSetting(reason) => {
+                write!(f, "storage settings are invalid: {reason}")
+            }
+            Self::InvalidAssetPath(id) => write!(
+                f,
+                "asset {} has an invalid or non-canonical relative path",
+                id.get()
+            ),
+            Self::SourceNotRegular(path) => {
+                write!(f, "import source is not a regular file: {}", path.display())
+            }
+            Self::SourceChanged(path) => write!(
+                f,
+                "source file changed while it was being imported: {}",
+                path.display()
+            ),
             Self::AssetNotFound(id) => write!(f, "stored asset {} was not found", id.get()),
             Self::CorruptExistingObject(path) => write!(
                 f,
@@ -88,15 +112,22 @@ impl fmt::Display for StorageError {
                 "the filesystem does not support safe no-overwrite object finalization at {}: {source}",
                 path.display()
             ),
-            Self::ReferencedAsset { asset_id, reference_count } => write!(
+            Self::ReferencedAsset {
+                asset_id,
+                reference_count,
+            } => write!(
                 f,
                 "asset {} still has {reference_count} mod reference(s) and cannot be moved to trash",
                 asset_id.get()
             ),
-            Self::QueueFull => f.write_str("storage worker queue is full; retry after it makes progress"),
+            Self::QueueFull => {
+                f.write_str("storage worker queue is full; retry after it makes progress")
+            }
             Self::WorkerStopped => f.write_str("storage worker has stopped"),
             Self::Cancelled => f.write_str("storage operation was cancelled"),
-            Self::Interrupted => f.write_str("storage operation was interrupted for worker shutdown"),
+            Self::Interrupted => {
+                f.write_str("storage operation was interrupted for worker shutdown")
+            }
             Self::SchemaNotMigrated { found, required } => write!(
                 f,
                 "database schema version {found} is older than the storage engine requires version {required}"

@@ -24,8 +24,8 @@ pub use models::{
     GameUpdate, ModRecord, ModSummary, ModUpdate, NewCollection, NewGame, NewMod, Setting, Tag,
 };
 pub use repositories::{
-    normalize_tag_name, CollectionMembershipRepository, CollectionRepository, GameRepository,
-    ModRepository, SettingsRepository, TagRepository, MAX_QUERY_LIMIT, MAX_SETTING_BYTES,
+    CollectionMembershipRepository, CollectionRepository, GameRepository, MAX_QUERY_LIMIT,
+    MAX_SETTING_BYTES, ModRepository, SettingsRepository, TagRepository, normalize_tag_name,
 };
 pub use storage_repository::{
     AssetRole, ImportJob, ImportJobState, NewImportJob, RelocationJournal, StorageRepository,
@@ -43,13 +43,19 @@ impl Database {
     /// Schema migrations are explicit; call migrate() before repository access.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, DatabaseError> {
         let (connection, diagnostics) = connection::open_file(path.as_ref())?;
-        Ok(Self { connection, diagnostics })
+        Ok(Self {
+            connection,
+            diagnostics,
+        })
     }
 
     /// Opens an isolated in-memory SQLite database for tests and ephemeral use.
     pub fn open_in_memory() -> Result<Self, DatabaseError> {
         let (connection, diagnostics) = connection::open_memory()?;
-        Ok(Self { connection, diagnostics })
+        Ok(Self {
+            connection,
+            diagnostics,
+        })
     }
 
     /// Applies all embedded migrations in order. Each migration and its user_version update

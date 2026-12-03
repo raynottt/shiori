@@ -11,15 +11,18 @@ pub(crate) struct Migration {
 
 pub const LATEST_SCHEMA_VERSION: i64 = 2;
 
-const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "initial_schema",
-    sql: include_str!("../../migrations/0001_initial_schema.sql"),
-}, Migration {
-    version: 2,
-    name: "storage_import_intent",
-    sql: include_str!("../../migrations/0002_storage_import_intent.sql"),
-}];
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "initial_schema",
+        sql: include_str!("../../migrations/0001_initial_schema.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "storage_import_intent",
+        sql: include_str!("../../migrations/0002_storage_import_intent.sql"),
+    },
+];
 
 pub(crate) fn migrate_connection(connection: &mut Connection) -> Result<(), DatabaseError> {
     apply_migrations(connection, MIGRATIONS)

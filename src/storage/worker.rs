@@ -1,9 +1,9 @@
 use std::{
     path::{Path, PathBuf},
     sync::{
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError},
-        Arc, Mutex,
     },
     thread::{self, JoinHandle},
     time::Duration,
@@ -12,11 +12,11 @@ use std::{
 use crate::database::{AssetId, Database};
 
 use super::{
-    engine::{
-        AssetTarget, ImportProgress, ImportResult, RecoveryReport, RelocationResult,
-        StorageEngine, VerificationResult,
-    },
     StorageError,
+    engine::{
+        AssetTarget, ImportProgress, ImportResult, RecoveryReport, RelocationResult, StorageEngine,
+        VerificationResult,
+    },
 };
 
 pub const STORAGE_COMMAND_QUEUE_CAPACITY: usize = 8;
@@ -111,8 +111,7 @@ pub struct StorageWorker {
 
 impl StorageWorker {
     pub fn spawn(database: Database) -> Result<Self, StorageError> {
-        let (command_sender, command_receiver) =
-            mpsc::sync_channel(STORAGE_COMMAND_QUEUE_CAPACITY);
+        let (command_sender, command_receiver) = mpsc::sync_channel(STORAGE_COMMAND_QUEUE_CAPACITY);
         let (event_sender, event_receiver) = mpsc::sync_channel(STORAGE_EVENT_QUEUE_CAPACITY);
         let (initialized_sender, initialized_receiver) = mpsc::sync_channel(1);
         let active_cancellation = Arc::new(Mutex::new(None));
@@ -181,7 +180,9 @@ impl StorageWorker {
 
                 let _ = event_sender.send(StorageEvent::Stopped);
             })
-            .map_err(|source| StorageError::io("start storage worker thread", "shiori-storage", source))?;
+            .map_err(|source| {
+                StorageError::io("start storage worker thread", "shiori-storage", source)
+            })?;
 
         match initialized_receiver.recv() {
             Ok(Ok(())) => Ok(Self {
@@ -202,7 +203,10 @@ impl StorageWorker {
         }
     }
 
-    pub fn submit_configure_root(&self, path: impl Into<PathBuf>) -> Result<OperationTicket, StorageError> {
+    pub fn submit_configure_root(
+        &self,
+        path: impl Into<PathBuf>,
+    ) -> Result<OperationTicket, StorageError> {
         self.submit(|id, cancel| StorageCommand::ConfigureRoot {
             id,
             path: path.into(),
@@ -231,7 +235,10 @@ impl StorageWorker {
         })
     }
 
-    pub fn submit_relocation(&self, destination: impl Into<PathBuf>) -> Result<OperationTicket, StorageError> {
+    pub fn submit_relocation(
+        &self,
+        destination: impl Into<PathBuf>,
+    ) -> Result<OperationTicket, StorageError> {
         self.submit(|id, cancel| StorageCommand::Relocate {
             id,
             destination: destination.into(),
@@ -276,10 +283,12 @@ impl StorageWorker {
     }
 
     pub fn recv_event_timeout(&self, timeout: Duration) -> Result<StorageEvent, StorageError> {
-        self.events.recv_timeout(timeout).map_err(|error| match error {
-            mpsc::RecvTimeoutError::Timeout => StorageError::Interrupted,
-            mpsc::RecvTimeoutError::Disconnected => StorageError::WorkerStopped,
-        })
+        self.events
+            .recv_timeout(timeout)
+            .map_err(|error| match error {
+                mpsc::RecvTimeoutError::Timeout => StorageError::Interrupted,
+                mpsc::RecvTimeoutError::Disconnected => StorageError::WorkerStopped,
+            })
     }
 
     pub fn shutdown(mut self) {
@@ -327,30 +336,32 @@ fn process_command(
             if cancellation.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
                 Err(StorageError::Cancelled)
             } else {
-                engine.configure_root(&path).map(StorageOutcome::RootConfigured)
+                engine
+                    .configure_root(&path)
+                    .map(StorageOutcome::RootConfigured)
             }
         }
-        StorageCommand::Import { source, target, .. } => {
-            engine
-                .import_file(&source, target, &cancellation, {
-                    let mut emitted = 0_u8;
-                    move |progress| {
-                        if emitted < 4 {
-                            emitted += 1;
-                            let _ = events.try_send(StorageEvent::Progress {
-                                operation_id: id.clone(),
-                                progress,
-                            });
-                        }
+        StorageCommand::Import { source, target, .. } => engine
+            .import_file(&source, target, &cancellation, {
+                let mut emitted = 0_u8;
+                move |progress| {
+                    if emitted < 4 {
+                        emitted += 1;
+                        let _ = events.try_send(StorageEvent::Progress {
+                            operation_id: id.clone(),
+                            progress,
+                        });
                     }
-                })
-                .map(StorageOutcome::Imported)
-        }
+                }
+            })
+            .map(StorageOutcome::Imported),
         StorageCommand::Verify { asset_id, .. } => {
             if cancellation.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
                 Err(StorageError::Cancelled)
             } else {
-                engine.verify_asset(asset_id, &cancellation).map(StorageOutcome::Verified)
+                engine
+                    .verify_asset(asset_id, &cancellation)
+                    .map(StorageOutcome::Verified)
             }
         }
         StorageCommand::Relocate { destination, .. } => {
@@ -397,7 +408,9 @@ fn process_command(
             if cancellation.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
                 Err(StorageError::Cancelled)
             } else {
-                engine.trash_asset(asset_id, &cancellation).map(StorageOutcome::Trashed)
+                engine
+                    .trash_asset(asset_id, &cancellation)
+                    .map(StorageOutcome::Trashed)
             }
         }
         StorageCommand::Shutdown => return,

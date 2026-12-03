@@ -9,16 +9,16 @@ use std::{
 use blake3::Hasher;
 
 use crate::database::{
-    AssetId, AssetRole, Database, ImportJob, ImportJobState, ModId, NewImportJob, StorageRepository,
-    StoredAsset, StoredAssetState,
+    AssetId, AssetRole, Database, ImportJob, ImportJobState, ModId, NewImportJob,
+    StorageRepository, StoredAsset, StoredAssetState,
 };
 
 use super::{
+    COPY_BUFFER_BYTES, StorageError,
     paths::{
-        decode_json_string, encode_hash, encode_json_string, resolve_relative_object_path,
-        StorageRoot,
+        StorageRoot, decode_json_string, encode_hash, encode_json_string,
+        resolve_relative_object_path,
     },
-    StorageError, COPY_BUFFER_BYTES,
 };
 
 static NEXT_OPERATION_ID: AtomicU64 = AtomicU64::new(1);
@@ -56,12 +56,28 @@ pub struct ImportResult {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum VerificationResult {
-    Valid { asset_id: AssetId, byte_size: u64 },
-    Missing { asset_id: AssetId },
-    SizeMismatch { asset_id: AssetId, expected: u64, actual: u64 },
-    HashMismatch { asset_id: AssetId },
-    Unreadable { asset_id: AssetId, detail: String },
-    StorageUnavailable { root: PathBuf },
+    Valid {
+        asset_id: AssetId,
+        byte_size: u64,
+    },
+    Missing {
+        asset_id: AssetId,
+    },
+    SizeMismatch {
+        asset_id: AssetId,
+        expected: u64,
+        actual: u64,
+    },
+    HashMismatch {
+        asset_id: AssetId,
+    },
+    Unreadable {
+        asset_id: AssetId,
+        detail: String,
+    },
+    StorageUnavailable {
+        root: PathBuf,
+    },
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -141,19 +157,25 @@ impl StorageEngine {
         if let Some(root) = &self.unavailable_root {
             return Err(StorageError::StorageRootAlreadyConfigured(root.clone()));
         }
-        if self.database.storage().active_storage_root_json()?.is_some() {
+        if self
+            .database
+            .storage()
+            .active_storage_root_json()?
+            .is_some()
+        {
             return Err(StorageError::InvalidStorageSetting(
                 "a storage root is already recorded but is unavailable; use an explicit restore workflow".to_owned(),
             ));
         }
 
         let root = StorageRoot::create(path)?;
-        let encoded = encode_json_string(
-            root.canonical_path()
-                .to_str()
-                .ok_or_else(|| StorageError::UnsupportedPathEncoding(root.canonical_path().to_path_buf()))?,
-        );
-        let inserted = self.database.storage().set_initial_storage_root_json(&encoded)?;
+        let encoded = encode_json_string(root.canonical_path().to_str().ok_or_else(|| {
+            StorageError::UnsupportedPathEncoding(root.canonical_path().to_path_buf())
+        })?);
+        let inserted = self
+            .database
+            .storage()
+            .set_initial_storage_root_json(&encoded)?;
         if !inserted {
             return Err(StorageError::StorageRootAlreadyConfigured(
                 root.canonical_path().to_path_buf(),
@@ -179,7 +201,10 @@ impl StorageEngine {
 
     #[cfg(test)]
     pub(super) fn database_for_tests_reference_count(&self, asset_id: AssetId) -> u64 {
-        self.database.storage().asset_reference_count(asset_id).expect("read test asset reference count")
+        self.database
+            .storage()
+            .asset_reference_count(asset_id)
+            .expect("read test asset reference count")
     }
 
     #[cfg(test)]
@@ -240,8 +265,11 @@ impl StorageEngine {
         })?;
 
         if failpoint == Some(ImportFailPoint::AfterJobCreated) {
-            storage
-                .mark_import_needs_recovery(&job_id, "injected_crash", "failure injected after job creation")?;
+            storage.mark_import_needs_recovery(
+                &job_id,
+                "injected_crash",
+                "failure injected after job creation",
+            )?;
             return Err(StorageError::Interrupted);
         }
 
@@ -281,12 +309,7 @@ impl StorageEngine {
             }
         };
 
-        storage.mark_import_staged(
-            &job_id,
-            &staging_path,
-            &copied.hash,
-            copied.byte_size,
-        )?;
+        storage.mark_import_staged(&job_id, &staging_path, &copied.hash, copied.byte_size)?;
 
         if failpoint == Some(ImportFailPoint::AfterStaged) {
             storage.mark_import_needs_recovery(
@@ -306,7 +329,11 @@ impl StorageEngine {
         ) {
             Ok(value) => value,
             Err(error) => {
-                storage.mark_import_needs_recovery(&job_id, "metadata_prepare_failed", &error.to_string())?;
+                storage.mark_import_needs_recovery(
+                    &job_id,
+                    "metadata_prepare_failed",
+                    &error.to_string(),
+                )?;
                 return Err(StorageError::Database(error));
             }
         };
@@ -321,7 +348,11 @@ impl StorageEngine {
         ) {
             Ok(value) => value,
             Err(error) => {
-                storage.mark_import_needs_recovery(&job_id, "object_finalize_failed", &error.to_string())?;
+                storage.mark_import_needs_recovery(
+                    &job_id,
+                    "object_finalize_failed",
+                    &error.to_string(),
+                )?;
                 return Err(error);
             }
         };
@@ -338,7 +369,11 @@ impl StorageEngine {
         let completed = match storage.complete_import(&job_id) {
             Ok(value) => value,
             Err(error) => {
-                storage.mark_import_needs_recovery(&job_id, "metadata_commit_failed", &error.to_string())?;
+                storage.mark_import_needs_recovery(
+                    &job_id,
+                    "metadata_commit_failed",
+                    &error.to_string(),
+                )?;
                 return Err(StorageError::Database(error));
             }
         };
@@ -382,7 +417,8 @@ impl StorageEngine {
     where
         F: FnMut(ImportProgress),
     {
-        let canonical = resolve_relative_object_path(root, &asset.relative_path, &asset.content_hash)?;
+        let canonical =
+            resolve_relative_object_path(root, &asset.relative_path, &asset.content_hash)?;
         let parent = root.ensure_object_parent(&asset.content_hash)?;
         if parent != canonical {
             return Err(StorageError::InvalidAssetPath(asset.id));
@@ -390,14 +426,15 @@ impl StorageEngine {
 
         match fs::symlink_metadata(&canonical) {
             Ok(_) => {
-                let (hash, size) = hash_existing_file_cancellable(&root, &canonical, cancellation, |bytes| {
-                    progress(ImportProgress {
-                        job_id: job_id.to_owned(),
-                        phase: ImportPhase::Verifying,
-                        bytes_processed: bytes,
-                        total_bytes: Some(asset.byte_size),
-                    });
-                })?;
+                let (hash, size) =
+                    hash_existing_file_cancellable(&root, &canonical, cancellation, |bytes| {
+                        progress(ImportProgress {
+                            job_id: job_id.to_owned(),
+                            phase: ImportPhase::Verifying,
+                            bytes_processed: bytes,
+                            total_bytes: Some(asset.byte_size),
+                        });
+                    })?;
                 if size != asset.byte_size || hash != asset.content_hash {
                     self.database
                         .storage()
@@ -408,7 +445,9 @@ impl StorageEngine {
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 let stage = staging.ok_or_else(|| {
-                    StorageError::InvalidPath("staged source is required to create a missing object".to_owned())
+                    StorageError::InvalidPath(
+                        "staged source is required to create a missing object".to_owned(),
+                    )
                 })?;
                 root.verify_regular_file(stage)?;
                 if let Some(flag) = cancellation {
@@ -419,7 +458,12 @@ impl StorageEngine {
                 match fs::hard_link(stage, &canonical) {
                     Ok(()) => {}
                     Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {
-                        let (hash, size) = hash_existing_file_cancellable(root, &canonical, Some(cancellation), |_| {})?;
+                        let (hash, size) = hash_existing_file_cancellable(
+                            root,
+                            &canonical,
+                            Some(cancellation),
+                            |_| {},
+                        )?;
                         if size != asset.byte_size || hash != asset.content_hash {
                             self.database
                                 .storage()
@@ -436,7 +480,8 @@ impl StorageEngine {
                     }
                 }
 
-                let (hash, size) = hash_existing_file_cancellable(root, &canonical, cancellation, |_| {})?;
+                let (hash, size) =
+                    hash_existing_file_cancellable(root, &canonical, cancellation, |_| {})?;
                 if size != asset.byte_size || hash != asset.content_hash {
                     self.database
                         .storage()
@@ -445,11 +490,19 @@ impl StorageEngine {
                 }
                 Ok(false)
             }
-            Err(source) => Err(StorageError::io("inspect canonical object", canonical, source)),
+            Err(source) => Err(StorageError::io(
+                "inspect canonical object",
+                canonical,
+                source,
+            )),
         }
     }
 
-    pub fn recover<F>(&mut self, cancellation: &AtomicBool, mut progress: F) -> Result<RecoveryReport, StorageError>
+    pub fn recover<F>(
+        &mut self,
+        cancellation: &AtomicBool,
+        mut progress: F,
+    ) -> Result<RecoveryReport, StorageError>
     where
         F: FnMut(ImportProgress),
     {
@@ -461,7 +514,10 @@ impl StorageEngine {
         let root = match self.root.clone() {
             Some(root) => root,
             None => {
-                let missing = self.unavailable_root.clone().ok_or(StorageError::StorageNotConfigured)?;
+                let missing = self
+                    .unavailable_root
+                    .clone()
+                    .ok_or(StorageError::StorageNotConfigured)?;
                 return Err(StorageError::StorageUnavailable(missing));
             }
         };
@@ -527,7 +583,9 @@ impl StorageEngine {
                             changed = true;
                         }
                     }
-                    ImportJobState::Committed | ImportJobState::Cancelled | ImportJobState::Failed => {}
+                    ImportJobState::Committed
+                    | ImportJobState::Cancelled
+                    | ImportJobState::Failed => {}
                 }
             }
             if !changed {
@@ -569,10 +627,15 @@ impl StorageEngine {
         };
 
         if let Some(asset_id) = job.resulting_asset_id {
-            let existing = self.database.storage().get_asset(asset_id)?
+            let existing = self
+                .database
+                .storage()
+                .get_asset(asset_id)?
                 .ok_or(StorageError::AssetNotFound(asset_id))?;
             if existing.content_hash != expected_hash || existing.byte_size != expected_size {
-                self.database.storage().set_asset_state(asset_id, StoredAssetState::Quarantined)?;
+                self.database
+                    .storage()
+                    .set_asset_state(asset_id, StoredAssetState::Quarantined)?;
                 self.database.storage().mark_import_needs_recovery(
                     &job.id,
                     "asset_journal_mismatch",
@@ -591,34 +654,34 @@ impl StorageEngine {
         let mut object_ready = false;
 
         match fs::symlink_metadata(&canonical) {
-            Ok(_) => {
-                match hash_existing_file(root, &canonical, |_| {}) {
-                    Ok((hash, size)) if hash == expected_hash && size == expected_size => {
-                        object_ready = true;
+            Ok(_) => match hash_existing_file(root, &canonical, |_| {}) {
+                Ok((hash, size)) if hash == expected_hash && size == expected_size => {
+                    object_ready = true;
+                }
+                Ok(_) => {
+                    if let Some(asset_id) = job.resulting_asset_id {
+                        self.database
+                            .storage()
+                            .set_asset_state(asset_id, StoredAssetState::Quarantined)?;
                     }
-                    Ok(_) => {
-                        if let Some(asset_id) = job.resulting_asset_id {
-                            self.database.storage().set_asset_state(asset_id, StoredAssetState::Quarantined)?;
-                        }
-                        self.database.storage().mark_import_needs_recovery(
+                    self.database.storage().mark_import_needs_recovery(
                             &job.id,
                             "canonical_object_mismatch",
                             "canonical object exists but its content does not match the import journal; it was preserved",
                         )?;
-                        report.pending_recovery.push(job.id.clone());
-                        return Ok(false);
-                    }
-                    Err(error) => {
-                        self.database.storage().mark_import_needs_recovery(
-                            &job.id,
-                            "canonical_object_unreadable",
-                            &error.to_string(),
-                        )?;
-                        report.pending_recovery.push(job.id.clone());
-                        return Ok(false);
-                    }
+                    report.pending_recovery.push(job.id.clone());
+                    return Ok(false);
                 }
-            }
+                Err(error) => {
+                    self.database.storage().mark_import_needs_recovery(
+                        &job.id,
+                        "canonical_object_unreadable",
+                        &error.to_string(),
+                    )?;
+                    report.pending_recovery.push(job.id.clone());
+                    return Ok(false);
+                }
+            },
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(source) => {
                 self.database.storage().mark_import_needs_recovery(
@@ -702,7 +765,10 @@ impl StorageEngine {
         report: &mut RecoveryReport,
     ) -> Result<(), StorageError> {
         loop {
-            let jobs = self.database.storage().list_terminal_import_jobs_with_staging(200)?;
+            let jobs = self
+                .database
+                .storage()
+                .list_terminal_import_jobs_with_staging(200)?;
             if jobs.is_empty() {
                 break;
             }
@@ -728,7 +794,11 @@ impl StorageEngine {
         Ok(())
     }
 
-    pub fn verify_asset(&self, asset_id: AssetId, cancellation: &AtomicBool) -> Result<VerificationResult, StorageError> {
+    pub fn verify_asset(
+        &self,
+        asset_id: AssetId,
+        cancellation: &AtomicBool,
+    ) -> Result<VerificationResult, StorageError> {
         let Some(root) = &self.root else {
             let root = self.unavailable_root.clone().unwrap_or_default();
             return Ok(VerificationResult::StorageUnavailable { root });
@@ -740,7 +810,9 @@ impl StorageEngine {
         let path = resolve_relative_object_path(root, &asset.relative_path, &asset.content_hash)?;
         match fs::symlink_metadata(&path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                self.database.storage().set_asset_state(asset.id, StoredAssetState::Missing)?;
+                self.database
+                    .storage()
+                    .set_asset_state(asset.id, StoredAssetState::Missing)?;
                 return Ok(VerificationResult::Missing { asset_id });
             }
             Err(error) => {
@@ -754,7 +826,9 @@ impl StorageEngine {
 
         match hash_existing_file_cancellable(root, &path, Some(cancellation), |_| {}) {
             Ok((hash, size)) if size != asset.byte_size => {
-                self.database.storage().set_asset_state(asset.id, StoredAssetState::Quarantined)?;
+                self.database
+                    .storage()
+                    .set_asset_state(asset.id, StoredAssetState::Quarantined)?;
                 Ok(VerificationResult::SizeMismatch {
                     asset_id,
                     expected: asset.byte_size,
@@ -762,7 +836,9 @@ impl StorageEngine {
                 })
             }
             Ok((hash, _)) if hash != asset.content_hash => {
-                self.database.storage().set_asset_state(asset.id, StoredAssetState::Quarantined)?;
+                self.database
+                    .storage()
+                    .set_asset_state(asset.id, StoredAssetState::Quarantined)?;
                 Ok(VerificationResult::HashMismatch { asset_id })
             }
             Ok((_, size)) => {
@@ -771,7 +847,10 @@ impl StorageEngine {
                     crate::database::UtcTimestamp::now()
                         .map_err(|error| StorageError::InvalidStorageSetting(error.to_string()))?,
                 )?;
-                Ok(VerificationResult::Valid { asset_id, byte_size: size })
+                Ok(VerificationResult::Valid {
+                    asset_id,
+                    byte_size: size,
+                })
             }
             Err(error) => Ok(VerificationResult::Unreadable {
                 asset_id,
@@ -780,7 +859,11 @@ impl StorageEngine {
         }
     }
 
-    pub fn verify_assets(&self, limit: usize, cancellation: &AtomicBool) -> Result<Vec<VerificationResult>, StorageError> {
+    pub fn verify_assets(
+        &self,
+        limit: usize,
+        cancellation: &AtomicBool,
+    ) -> Result<Vec<VerificationResult>, StorageError> {
         let mut results = Vec::new();
         let mut after = None;
         loop {
@@ -796,7 +879,12 @@ impl StorageEngine {
         Ok(results)
     }
 
-    pub fn relocate_to<F>(&mut self, destination: &Path, cancellation: &AtomicBool, mut progress: F) -> Result<RelocationResult, StorageError>
+    pub fn relocate_to<F>(
+        &mut self,
+        destination: &Path,
+        cancellation: &AtomicBool,
+        mut progress: F,
+    ) -> Result<RelocationResult, StorageError>
     where
         F: FnMut(ImportProgress),
     {
@@ -804,21 +892,32 @@ impl StorageEngine {
         if cancellation.load(Ordering::Acquire) {
             return Err(StorageError::Cancelled);
         }
-        if !self.database.storage().list_incomplete_import_jobs(1)?.is_empty() {
-            return Err(StorageError::InvalidPath("finish or recover active imports before relocation".to_owned()));
+        if !self
+            .database
+            .storage()
+            .list_incomplete_import_jobs(1)?
+            .is_empty()
+        {
+            return Err(StorageError::InvalidPath(
+                "finish or recover active imports before relocation".to_owned(),
+            ));
         }
         let target = StorageRoot::create(destination)?;
         if source.canonical_path() == target.canonical_path() {
-            return Err(StorageError::InvalidPath("destination is already the active storage root".to_owned()));
+            return Err(StorageError::InvalidPath(
+                "destination is already the active storage root".to_owned(),
+            ));
         }
 
         let relocation_id = next_operation_id();
-        let source_json = encode_json_string(source.canonical_path().to_str().ok_or_else(|| {
-            StorageError::UnsupportedPathEncoding(source.canonical_path().to_path_buf())
-        })?);
-        let target_json = encode_json_string(target.canonical_path().to_str().ok_or_else(|| {
-            StorageError::UnsupportedPathEncoding(target.canonical_path().to_path_buf())
-        })?);
+        let source_json =
+            encode_json_string(source.canonical_path().to_str().ok_or_else(|| {
+                StorageError::UnsupportedPathEncoding(source.canonical_path().to_path_buf())
+            })?);
+        let target_json =
+            encode_json_string(target.canonical_path().to_str().ok_or_else(|| {
+                StorageError::UnsupportedPathEncoding(target.canonical_path().to_path_buf())
+            })?);
         let id_json = encode_json_string(&relocation_id);
         self.database.storage().begin_relocation(
             &id_json,
@@ -836,12 +935,16 @@ impl StorageEngine {
         ) {
             Ok(value) => value,
             Err(error) => {
-                self.database.storage().update_relocation_state(&encode_json_string("needs_recovery"))?;
+                self.database
+                    .storage()
+                    .update_relocation_state(&encode_json_string("needs_recovery"))?;
                 return Err(error);
             }
         };
 
-        self.database.storage().update_relocation_state(&encode_json_string("verified"))?;
+        self.database
+            .storage()
+            .update_relocation_state(&encode_json_string("verified"))?;
         self.database.storage().activate_relocation(&target_json)?;
         let source_path = source.canonical_path().to_path_buf();
         let target_path = target.canonical_path().to_path_buf();
@@ -889,8 +992,17 @@ impl StorageEngine {
                     )));
                 }
 
-                let source_path = resolve_relative_object_path(source, &asset.relative_path, &asset.content_hash)?;
-                let (source_hash, source_size) = hash_existing_file_cancellable(source, &source_path, Some(cancellation), |_| {})?;
+                let source_path = resolve_relative_object_path(
+                    source,
+                    &asset.relative_path,
+                    &asset.content_hash,
+                )?;
+                let (source_hash, source_size) = hash_existing_file_cancellable(
+                    source,
+                    &source_path,
+                    Some(cancellation),
+                    |_| {},
+                )?;
                 if source_hash != asset.content_hash || source_size != asset.byte_size {
                     return Err(StorageError::CorruptExistingObject(source_path));
                 }
@@ -898,7 +1010,12 @@ impl StorageEngine {
                 let target_path = target.ensure_object_parent(&asset.content_hash)?;
                 match fs::symlink_metadata(&target_path) {
                     Ok(_) => {
-                        let (hash, size) = hash_existing_file_cancellable(target, &target_path, Some(cancellation), |_| {})?;
+                        let (hash, size) = hash_existing_file_cancellable(
+                            target,
+                            &target_path,
+                            Some(cancellation),
+                            |_| {},
+                        )?;
                         if hash != asset.content_hash || size != asset.byte_size {
                             return Err(StorageError::CorruptExistingObject(target_path));
                         }
@@ -907,14 +1024,23 @@ impl StorageEngine {
                     }
                     Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                     Err(source_error) => {
-                        return Err(StorageError::io("inspect relocation destination object", target_path, source_error));
+                        return Err(StorageError::io(
+                            "inspect relocation destination object",
+                            target_path,
+                            source_error,
+                        ));
                     }
                 }
 
                 let stage = target.relocation_stage_path(relocation_id, asset.id)?;
                 match fs::symlink_metadata(&stage) {
                     Ok(_) => {
-                        let (hash, size) = hash_existing_file_cancellable(target, &stage, Some(cancellation), |_| {})?;
+                        let (hash, size) = hash_existing_file_cancellable(
+                            target,
+                            &stage,
+                            Some(cancellation),
+                            |_| {},
+                        )?;
                         if hash != asset.content_hash || size != asset.byte_size {
                             return Err(StorageError::CorruptExistingObject(stage));
                         }
@@ -938,14 +1064,23 @@ impl StorageEngine {
                         )?;
                     }
                     Err(source_error) => {
-                        return Err(StorageError::io("inspect relocation staging file", stage, source_error));
+                        return Err(StorageError::io(
+                            "inspect relocation staging file",
+                            stage,
+                            source_error,
+                        ));
                     }
                 }
 
                 match fs::hard_link(&stage, &target_path) {
                     Ok(()) => {}
                     Err(source_error) if source_error.kind() == io::ErrorKind::AlreadyExists => {
-                        let (hash, size) = hash_existing_file_cancellable(target, &target_path, Some(cancellation), |_| {})?;
+                        let (hash, size) = hash_existing_file_cancellable(
+                            target,
+                            &target_path,
+                            Some(cancellation),
+                            |_| {},
+                        )?;
                         if hash != asset.content_hash || size != asset.byte_size {
                             return Err(StorageError::CorruptExistingObject(target_path));
                         }
@@ -958,7 +1093,12 @@ impl StorageEngine {
                         });
                     }
                 }
-                let (hash, size) = hash_existing_file_cancellable(target, &target_path, Some(cancellation), |_| {})?;
+                let (hash, size) = hash_existing_file_cancellable(
+                    target,
+                    &target_path,
+                    Some(cancellation),
+                    |_| {},
+                )?;
                 if hash != asset.content_hash || size != asset.byte_size {
                     return Err(StorageError::CorruptExistingObject(target_path));
                 }
@@ -988,7 +1128,11 @@ impl StorageEngine {
                 if asset.state != StoredAssetState::Available {
                     continue;
                 }
-                let path = resolve_relative_object_path(target, &asset.relative_path, &asset.content_hash)?;
+                let path = resolve_relative_object_path(
+                    target,
+                    &asset.relative_path,
+                    &asset.content_hash,
+                )?;
                 let (hash, size) =
                     hash_existing_file_cancellable(target, &path, Some(cancellation), |_| {})?;
                 if hash != asset.content_hash || size != asset.byte_size {
@@ -1027,11 +1171,14 @@ impl StorageEngine {
                 ));
                 return Ok(());
             }
-            match self.copy_assets_for_relocation(active_root, &target, &id, cancellation, progress) {
+            match self.copy_assets_for_relocation(active_root, &target, &id, cancellation, progress)
+            {
                 Ok(value) => value,
                 Err(StorageError::Cancelled) => return Err(StorageError::Cancelled),
                 Err(error) => {
-                    report.pending_recovery.push(format!("relocation {id}: {error}"));
+                    report
+                        .pending_recovery
+                        .push(format!("relocation {id}: {error}"));
                     return Ok(());
                 }
             }
@@ -1045,19 +1192,24 @@ impl StorageEngine {
                     return Ok(());
                 }
                 Err(error) => {
-                    report.pending_recovery.push(format!("relocation {id}: {error}"));
+                    report
+                        .pending_recovery
+                        .push(format!("relocation {id}: {error}"));
                     return Ok(());
                 }
             }
         };
 
-        let encoded_target = encode_json_string(
-            target.canonical_path().to_str().ok_or_else(|| {
+        let encoded_target =
+            encode_json_string(target.canonical_path().to_str().ok_or_else(|| {
                 StorageError::UnsupportedPathEncoding(target.canonical_path().to_path_buf())
-            })?,
-        );
-        self.database.storage().update_relocation_state(&encode_json_string("verified"))?;
-        self.database.storage().activate_relocation(&encoded_target)?;
+            })?);
+        self.database
+            .storage()
+            .update_relocation_state(&encode_json_string("verified"))?;
+        self.database
+            .storage()
+            .activate_relocation(&encoded_target)?;
         self.root = Some(target);
         self.unavailable_root = None;
         report.warnings.push(format!(
@@ -1066,12 +1218,19 @@ impl StorageEngine {
         Ok(())
     }
 
-    pub fn trash_asset(&mut self, asset_id: AssetId, cancellation: &AtomicBool) -> Result<PathBuf, StorageError> {
+    pub fn trash_asset(
+        &mut self,
+        asset_id: AssetId,
+        cancellation: &AtomicBool,
+    ) -> Result<PathBuf, StorageError> {
         let root = self.require_root()?.clone();
         if cancellation.load(Ordering::Acquire) {
             return Err(StorageError::Cancelled);
         }
-        let asset = self.database.storage().get_asset(asset_id)?
+        let asset = self
+            .database
+            .storage()
+            .get_asset(asset_id)?
             .ok_or(StorageError::AssetNotFound(asset_id))?;
         let references = self.database.storage().asset_reference_count(asset_id)?;
         if references > 0 {
@@ -1143,7 +1302,8 @@ impl StorageEngine {
         let trash = root.trash_path(asset.id, &asset.content_hash);
         match fs::symlink_metadata(&trash) {
             Ok(_) => {
-                let (hash, size) = hash_existing_file_cancellable(root, &trash, cancellation, |_| {})?;
+                let (hash, size) =
+                    hash_existing_file_cancellable(root, &trash, cancellation, |_| {})?;
                 if hash != asset.content_hash || size != asset.byte_size {
                     return Err(StorageError::CorruptExistingObject(trash));
                 }
@@ -1151,26 +1311,42 @@ impl StorageEngine {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 match fs::symlink_metadata(&source) {
                     Ok(_) => {
-                        let (hash, size) = hash_existing_file_cancellable(root, &source, cancellation, |_| {})?;
+                        let (hash, size) =
+                            hash_existing_file_cancellable(root, &source, cancellation, |_| {})?;
                         if hash != asset.content_hash || size != asset.byte_size {
                             return Err(StorageError::CorruptExistingObject(source));
                         }
                         match fs::hard_link(&source, &trash) {
                             Ok(()) => {}
-                            Err(source_error) if source_error.kind() == io::ErrorKind::AlreadyExists => {}
-                            Err(source_error) => return Err(StorageError::UnsupportedFilesystem {
-                                path: trash,
-                                source: source_error,
-                            }),
+                            Err(source_error)
+                                if source_error.kind() == io::ErrorKind::AlreadyExists => {}
+                            Err(source_error) => {
+                                return Err(StorageError::UnsupportedFilesystem {
+                                    path: trash,
+                                    source: source_error,
+                                });
+                            }
                         }
                     }
                     Err(source_error) if source_error.kind() == io::ErrorKind::NotFound => {
                         return Ok(());
                     }
-                    Err(source_error) => return Err(StorageError::io("inspect object for deletion", source, source_error)),
+                    Err(source_error) => {
+                        return Err(StorageError::io(
+                            "inspect object for deletion",
+                            source,
+                            source_error,
+                        ));
+                    }
                 }
             }
-            Err(source_error) => return Err(StorageError::io("inspect trash object", trash, source_error)),
+            Err(source_error) => {
+                return Err(StorageError::io(
+                    "inspect trash object",
+                    trash,
+                    source_error,
+                ));
+            }
         }
 
         // A verified trash hard link now preserves the bytes. Removing only the derived canonical
@@ -1180,8 +1356,13 @@ impl StorageEngine {
             if hash != asset.content_hash || size != asset.byte_size {
                 return Err(StorageError::CorruptExistingObject(source));
             }
-            fs::remove_file(&source)
-                .map_err(|source_error| StorageError::io("move canonical object into managed trash", source, source_error))?;
+            fs::remove_file(&source).map_err(|source_error| {
+                StorageError::io(
+                    "move canonical object into managed trash",
+                    source,
+                    source_error,
+                )
+            })?;
         }
         Ok(())
     }
@@ -1258,14 +1439,16 @@ where
     F: FnMut(ImportProgress),
 {
     let mut source_file = open_source(source)?;
-    let before = source_file
-        .metadata()
-        .map_err(|source_error| StorageError::io("inspect source before copy", source, source_error))?;
+    let before = source_file.metadata().map_err(|source_error| {
+        StorageError::io("inspect source before copy", source, source_error)
+    })?;
     let mut stage_file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(stage)
-        .map_err(|source_error| StorageError::io("create import staging file", stage, source_error))?;
+        .map_err(|source_error| {
+            StorageError::io("create import staging file", stage, source_error)
+        })?;
 
     let mut hasher = Hasher::new();
     let mut buffer = vec![0_u8; COPY_BUFFER_BYTES];
@@ -1290,7 +1473,9 @@ where
         }
         stage_file
             .write_all(&buffer[..read])
-            .map_err(|source_error| StorageError::io("write import staging file", stage, source_error))?;
+            .map_err(|source_error| {
+                StorageError::io("write import staging file", stage, source_error)
+            })?;
         hasher.update(&buffer[..read]);
         byte_size = byte_size
             .checked_add(read as u64)
@@ -1311,19 +1496,21 @@ where
         }
     }
 
-    stage_file
-        .sync_all()
-        .map_err(|source_error| StorageError::io("flush import staging file", stage, source_error))?;
+    stage_file.sync_all().map_err(|source_error| {
+        StorageError::io("flush import staging file", stage, source_error)
+    })?;
     drop(stage_file);
 
-    let after = source_file
-        .metadata()
-        .map_err(|source_error| StorageError::io("inspect source after copy", source, source_error))?;
+    let after = source_file.metadata().map_err(|source_error| {
+        StorageError::io("inspect source after copy", source, source_error)
+    })?;
     let before_modified = before.modified().ok();
     let after_modified = after.modified().ok();
     if byte_size != before.len()
         || before.len() != after.len()
-        || (before_modified.is_some() && after_modified.is_some() && before_modified != after_modified)
+        || (before_modified.is_some()
+            && after_modified.is_some()
+            && before_modified != after_modified)
     {
         return Err(StorageError::SourceChanged(source.to_path_buf()));
     }
@@ -1353,15 +1540,17 @@ where
     F: FnMut(u64),
 {
     let mut source_file = open_source(source)?;
-    let before = source_file
-        .metadata()
-        .map_err(|source_error| StorageError::io("inspect relocation source", source, source_error))?;
+    let before = source_file.metadata().map_err(|source_error| {
+        StorageError::io("inspect relocation source", source, source_error)
+    })?;
     let _ = source_root.verify_regular_file(source)?;
     let mut stage_file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(stage)
-        .map_err(|source_error| StorageError::io("create relocation staging file", stage, source_error))?;
+        .map_err(|source_error| {
+            StorageError::io("create relocation staging file", stage, source_error)
+        })?;
     let mut hasher = Hasher::new();
     let mut buffer = vec![0_u8; COPY_BUFFER_BYTES];
     let mut byte_size = 0_u64;
@@ -1382,24 +1571,29 @@ where
         }
         stage_file
             .write_all(&buffer[..read])
-            .map_err(|source_error| StorageError::io("write relocation staging file", stage, source_error))?;
+            .map_err(|source_error| {
+                StorageError::io("write relocation staging file", stage, source_error)
+            })?;
         hasher.update(&buffer[..read]);
         byte_size = byte_size
             .checked_add(read as u64)
             .ok_or_else(|| StorageError::InvalidPath("relocation size overflow".to_owned()))?;
         progress(byte_size);
     }
-    stage_file
-        .sync_all()
-        .map_err(|source_error| StorageError::io("flush relocation staging file", stage, source_error))?;
+    stage_file.sync_all().map_err(|source_error| {
+        StorageError::io("flush relocation staging file", stage, source_error)
+    })?;
     drop(stage_file);
-    let after = source_file
-        .metadata()
-        .map_err(|source_error| StorageError::io("inspect relocation source after copy", source, source_error))?;
+    let after = source_file.metadata().map_err(|source_error| {
+        StorageError::io("inspect relocation source after copy", source, source_error)
+    })?;
     if byte_size != asset.byte_size
         || hasher.finalize().as_bytes() != &asset.content_hash
         || before.len() != after.len()
-        || before.modified().ok().is_some_and(|value| after.modified().ok() != Some(value))
+        || before
+            .modified()
+            .ok()
+            .is_some_and(|value| after.modified().ok() != Some(value))
     {
         return Err(StorageError::SourceChanged(source.to_path_buf()));
     }
@@ -1466,11 +1660,16 @@ fn cleanup_stage(root: &StorageRoot, path: &Path) -> Result<(), StorageError> {
     match fs::symlink_metadata(path) {
         Ok(_) => {
             root.verify_regular_file(path)?;
-            fs::remove_file(path)
-                .map_err(|source| StorageError::io("remove journal-owned staging file", path, source))
+            fs::remove_file(path).map_err(|source| {
+                StorageError::io("remove journal-owned staging file", path, source)
+            })
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(source) => Err(StorageError::io("inspect journal-owned staging file", path, source)),
+        Err(source) => Err(StorageError::io(
+            "inspect journal-owned staging file",
+            path,
+            source,
+        )),
     }
 }
 

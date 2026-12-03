@@ -2,9 +2,7 @@ use std::{
     fs::{self, File},
     io::Write,
     path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
-    },
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -62,7 +60,8 @@ fn write_large_file(path: &Path, size: usize, byte: u8) -> [u8; 32] {
     let mut remaining = size;
     while remaining > 0 {
         let length = remaining.min(block.len());
-        file.write_all(&block[..length]).expect("write source chunk");
+        file.write_all(&block[..length])
+            .expect("write source chunk");
         hasher.update(&block[..length]);
         remaining -= length;
     }
@@ -77,11 +76,19 @@ fn import(engine: &mut StorageEngine, source: &Path) -> ImportResult {
         .expect("import source file")
 }
 
-fn wait_for_completion(worker: &StorageWorker, expected_id: &str) -> Result<StorageOutcome, super::StorageError> {
+fn wait_for_completion(
+    worker: &StorageWorker,
+    expected_id: &str,
+) -> Result<StorageOutcome, super::StorageError> {
     loop {
         match worker.recv_event_timeout(Duration::from_secs(30))? {
-            StorageEvent::Finished { operation_id, result } if operation_id == expected_id => return result,
-            StorageEvent::Ready { .. } | StorageEvent::Progress { .. } | StorageEvent::Finished { .. } => {}
+            StorageEvent::Finished {
+                operation_id,
+                result,
+            } if operation_id == expected_id => return result,
+            StorageEvent::Ready { .. }
+            | StorageEvent::Progress { .. }
+            | StorageEvent::Finished { .. } => {}
             StorageEvent::Stopped => return Err(super::StorageError::WorkerStopped),
         }
     }
@@ -97,7 +104,10 @@ fn empty_import_is_content_addressed_and_preserves_source() {
     let result = import(&mut engine, &source);
     assert_eq!(result.asset.byte_size, 0);
     assert_eq!(result.asset.content_hash, *blake3::hash(b"").as_bytes());
-    assert_eq!(result.asset.state, crate::database::StoredAssetState::Available);
+    assert_eq!(
+        result.asset.state,
+        crate::database::StoredAssetState::Available
+    );
     assert!(source.is_file());
 
     let root = engine.configured_root().expect("configured root");
@@ -105,7 +115,9 @@ fn empty_import_is_content_addressed_and_preserves_source() {
     assert!(object.is_file());
     assert_eq!(fs::metadata(object).expect("object metadata").len(), 0);
     assert!(matches!(
-        engine.verify_asset(result.asset.id, &AtomicBool::new(false)).expect("verify empty object"),
+        engine
+            .verify_asset(result.asset.id, &AtomicBool::new(false))
+            .expect("verify empty object"),
         VerificationResult::Valid { byte_size: 0, .. }
     ));
 }
@@ -129,7 +141,10 @@ fn large_import_streams_content_and_records_the_exact_digest_and_size() {
 
     let root = engine.configured_root().expect("configured root");
     let object = root.join(&result.asset.relative_path);
-    assert_eq!(fs::metadata(object).expect("managed object").len(), expected_size as u64);
+    assert_eq!(
+        fs::metadata(object).expect("managed object").len(),
+        expected_size as u64
+    );
     assert!(matches!(
         engine.verify_asset(result.asset.id, &AtomicBool::new(false)).expect("verify large object"),
         VerificationResult::Valid { byte_size, .. } if byte_size == expected_size as u64
@@ -181,10 +196,9 @@ fn identical_content_reuses_one_object_and_tracks_multiple_mod_references() {
         .expect("insert second mod");
     drop(database);
 
-    let mut engine = StorageEngine::open(
-        Database::open(&database_path).expect("open database for storage"),
-    )
-    .expect("open storage engine");
+    let mut engine =
+        StorageEngine::open(Database::open(&database_path).expect("open database for storage"))
+            .expect("open storage engine");
     engine
         .configure_root(&temp.path().join("managed-store"))
         .expect("configure root");
@@ -218,24 +232,38 @@ fn identical_content_reuses_one_object_and_tracks_multiple_mod_references() {
     assert_eq!(first.asset.id, second.asset.id);
     assert!(!first.reused_existing_object);
     assert!(second.reused_existing_object);
-    assert_eq!(engine.verify_assets(200, &cancellation).expect("verify assets").len(), 1);
+    assert_eq!(
+        engine
+            .verify_assets(200, &cancellation)
+            .expect("verify assets")
+            .len(),
+        1
+    );
     assert_eq!(engine.database_for_tests_reference_count(first.asset.id), 2);
 
     assert!(matches!(
         engine.trash_asset(first.asset.id, &cancellation),
-        Err(super::StorageError::ReferencedAsset { reference_count: 2, .. })
+        Err(super::StorageError::ReferencedAsset {
+            reference_count: 2,
+            ..
+        })
     ));
 
     drop(engine);
     let database = Database::open(&database_path).expect("reopen database");
-    database.mods().delete(mod_a.id).expect("remove first mod relationship");
-    database.mods().delete(mod_b.id).expect("remove second mod relationship");
+    database
+        .mods()
+        .delete(mod_a.id)
+        .expect("remove first mod relationship");
+    database
+        .mods()
+        .delete(mod_b.id)
+        .expect("remove second mod relationship");
     drop(database);
 
-    let mut engine = StorageEngine::open(
-        Database::open(&database_path).expect("reopen storage database"),
-    )
-    .expect("reopen storage engine");
+    let mut engine =
+        StorageEngine::open(Database::open(&database_path).expect("reopen storage database"))
+            .expect("reopen storage engine");
     let trash = engine
         .trash_asset(first.asset.id, &cancellation)
         .expect("trash unreferenced asset");
@@ -259,10 +287,15 @@ fn verification_distinguishes_hash_mismatch_and_quarantines_without_deleting() {
     fs::write(&object, b"tampered bytes").expect("tamper object");
 
     assert!(matches!(
-        engine.verify_asset(imported.asset.id, &AtomicBool::new(false)).expect("verify tampered object"),
+        engine
+            .verify_asset(imported.asset.id, &AtomicBool::new(false))
+            .expect("verify tampered object"),
         VerificationResult::HashMismatch { .. } | VerificationResult::SizeMismatch { .. }
     ));
-    assert!(object.is_file(), "verification must not delete or overwrite a corrupted object");
+    assert!(
+        object.is_file(),
+        "verification must not delete or overwrite a corrupted object"
+    );
 }
 
 #[test]
@@ -280,26 +313,31 @@ fn recovery_completes_staged_and_finalized_imports_idempotently() {
         let mut engine = engine_at(&temp);
         let cancellation = AtomicBool::new(false);
 
-        let interrupted = engine.import_with_failure_injection(
-            &source,
-            None,
-            &cancellation,
-            |_| {},
-            failpoint,
-        );
+        let interrupted =
+            engine.import_with_failure_injection(&source, None, &cancellation, |_| {}, failpoint);
         assert!(matches!(interrupted, Err(super::StorageError::Interrupted)));
 
-        let report = engine.recover(&cancellation, |_| {}).expect("first recovery");
+        let report = engine
+            .recover(&cancellation, |_| {})
+            .expect("first recovery");
         assert_eq!(report.completed_imports, u64::from(expected_completion));
-        let after_first = engine.verify_assets(200, &cancellation).expect("verify recovered assets");
+        let after_first = engine
+            .verify_assets(200, &cancellation)
+            .expect("verify recovered assets");
         assert_eq!(after_first.len(), 1);
         assert!(matches!(after_first[0], VerificationResult::Valid { .. }));
 
-        let second = engine.recover(&cancellation, |_| {}).expect("second recovery");
+        let second = engine
+            .recover(&cancellation, |_| {})
+            .expect("second recovery");
         assert_eq!(second.completed_imports, 0);
-        assert!(engine.verify_assets(200, &cancellation).expect("verify after second recovery")[0]
-            .clone()
-            .eq(&after_first[0]));
+        assert!(
+            engine
+                .verify_assets(200, &cancellation)
+                .expect("verify after second recovery")[0]
+                .clone()
+                .eq(&after_first[0])
+        );
     }
 }
 
@@ -316,19 +354,23 @@ fn recovery_cleans_only_owned_partial_staging_for_pre_hash_crashes() {
         let mut engine = engine_at(&temp);
         let cancellation = AtomicBool::new(false);
 
-        let interrupted = engine.import_with_failure_injection(
-            &source,
-            None,
-            &cancellation,
-            |_| {},
-            failpoint,
-        );
+        let interrupted =
+            engine.import_with_failure_injection(&source, None, &cancellation, |_| {}, failpoint);
         assert!(matches!(interrupted, Err(super::StorageError::Interrupted)));
 
-        let report = engine.recover(&cancellation, |_| {}).expect("recover partial import");
+        let report = engine
+            .recover(&cancellation, |_| {})
+            .expect("recover partial import");
         assert_eq!(report.failed_incomplete_copies, 1);
-        assert!(engine.verify_assets(200, &cancellation).expect("list assets").is_empty());
-        let repeated = engine.recover(&cancellation, |_| {}).expect("repeat recovery");
+        assert!(
+            engine
+                .verify_assets(200, &cancellation)
+                .expect("list assets")
+                .is_empty()
+        );
+        let repeated = engine
+            .recover(&cancellation, |_| {})
+            .expect("repeat recovery");
         assert_eq!(repeated.failed_incomplete_copies, 0);
     }
 }
@@ -355,9 +397,14 @@ fn relocation_verifies_destination_keeps_original_and_preserves_unrelated_files(
     assert_eq!(result.source_root, old_root);
     assert!(result.old_root_retained);
     assert!(old_object.is_file());
-    assert_eq!(fs::read(&unrelated).expect("unrelated preserved"), b"unrelated user data");
+    assert_eq!(
+        fs::read(&unrelated).expect("unrelated preserved"),
+        b"unrelated user data"
+    );
     assert!(matches!(
-        engine.verify_asset(imported.asset.id, &cancellation).expect("verify relocated object"),
+        engine
+            .verify_asset(imported.asset.id, &cancellation)
+            .expect("verify relocated object"),
         VerificationResult::Valid { .. }
     ));
 }
@@ -378,7 +425,9 @@ fn trash_is_recoverable_and_reference_checked() {
         .expect("move unreferenced object to trash");
     assert!(trash.is_file());
     assert!(!canonical.exists());
-    let report = engine.recover(&cancellation, |_| {}).expect("recover pending delete");
+    let report = engine
+        .recover(&cancellation, |_| {})
+        .expect("recover pending delete");
     assert!(report.warnings.is_empty());
     assert!(trash.is_file());
 }
@@ -392,7 +441,9 @@ fn storage_worker_executes_filesystem_work_off_the_calling_thread() {
     let database = Database::open_in_memory().expect("open database");
     let worker = StorageWorker::spawn(database).expect("spawn worker");
     assert!(matches!(
-        worker.recv_event_timeout(Duration::from_secs(10)).expect("worker ready"),
+        worker
+            .recv_event_timeout(Duration::from_secs(10))
+            .expect("worker ready"),
         StorageEvent::Ready { .. }
     ));
 
@@ -404,9 +455,7 @@ fn storage_worker_executes_filesystem_work_off_the_calling_thread() {
         StorageOutcome::RootConfigured(_)
     ));
 
-    let import = worker
-        .submit_import(&source, None)
-        .expect("enqueue import");
+    let import = worker.submit_import(&source, None).expect("enqueue import");
     assert!(matches!(
         wait_for_completion(&worker, &import.id).expect("worker import result"),
         StorageOutcome::Imported(_)
