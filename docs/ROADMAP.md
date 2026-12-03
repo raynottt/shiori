@@ -28,7 +28,7 @@ Core principles:
 |---|---|
 | Language | Stable Rust |
 | Edition | Rust 2024 |
-| Declared minimum Rust | 1.95 — explicit MSRV CI verification is still outstanding |
+| Declared minimum Rust | 1.95 — verified by Windows x64/MSVC CI run 47025534079 |
 | Desktop framework | eframe |
 | UI | egui |
 | Renderer | glow, explicitly selected |
@@ -60,7 +60,7 @@ The six official theme IDs and names are stable: Japanese Archive, Ink Mono, War
 | 02 | Repository Audit & Architecture | Repository assessment and architecture plan | Documented |
 | 03 | Application Foundation | Minimal Rust + egui + glow application foundation | Implemented; compile/release build verified, GUI launch not manually verified |
 | 04 | Design System | Six themes, design tokens and shared visual rules | Implemented; tests compiled and passed in Stage 05 CI, manual visual review outstanding |
-| 05 | SQLite Data Layer | Schema, migrations, connection configuration and repositories | Merged to main; core CI passed; repository hygiene close-out remains |
+| 05 | SQLite Data Layer | Schema, migrations, connection configuration and repositories | Merged; lockfile, formatting, stable and Rust 1.95 validation verified; close-out PR pending |
 | 06 | Local Storage Engine | Physical file storage, hashing and deduplication | Planned |
 | 07 | Main Application UI | Complete application shell and main workspaces | Planned |
 | 08 | Games & Collections | User-facing game profiles and collection workflows | Planned |
@@ -214,55 +214,33 @@ The SQLite schema created in Stage 05 includes metadata tables for stored assets
 - Transaction boundaries and typed database errors.
 - Database integration tests.
 
-**Implemented schema:**
-- games
-- collections
-- mods
-- collection_mods
-- stored_assets
-- mod_assets
-- tags
-- mod_tags
-- metadata_records
-- settings
-- import_jobs
-
-**Important integrity rules:**
-- Every collection and mod belongs to one game.
-- SQLite composite foreign keys enforce same-game collection membership.
-- Collection deletion removes membership links, not mod records.
-- Mod deletion removes catalogue relationships, not stored asset records or physical files.
-- Asset records cannot be deleted while referenced.
-- Physical files are not inspected or modified by the database layer.
-- Large archives are never stored as SQLite BLOBs.
-
 **Published implementation:**
-- PR #2 merged to main.
-- Merge commit: 85aa172c3641ac0a24a1c2d997918dd2187a252f.
-- Implementation report: docs/DATABASE_IMPLEMENTATION_REPORT.md.
-- Migration: migrations/0001_initial_schema.sql.
-- Database module: src/database/.
-- Integration tests: tests/database_integration.rs.
+- Stage 05 PR #2 merged to `main`.
+- Merge commit: `85aa172c3641ac0a24a1c2d997918dd2187a252f`.
+- Initial SQL migration: `migrations/0001_initial_schema.sql`.
+- Database module: `src/database/`.
+- Integration tests: `tests/database_integration.rs`.
+- Implementation report: `docs/DATABASE_IMPLEMENTATION_REPORT.md`.
 
-**Validation evidence:**
-- GitHub Actions run 47015744874 succeeded on Windows x64 / MSVC.
-- Validated code head: 34bf6a956822f6c63c41b9116cb9c614e0575aee.
-- PR head was later advanced by one documentation-only commit; comparison shows only docs/DATABASE_IMPLEMENTATION_REPORT.md changed after the successful validation run.
-- cargo check --all-targets: passed.
-- Unit tests: 26 passed.
-- Integration tests: 3 passed.
-- cargo build --release: passed.
-- cargo tree -e features: passed; active graph contains glow and no wgpu/egui-wgpu.
-- CI compiler: Rust 1.100.1.
+**Historical implementation validation:**
+- Stage 05 Windows CI run 47015744874 passed `cargo check`, 26 unit tests, 3 integration tests, release build and active feature-tree guard using Rust 1.100.1.
+- Its formatter audit was non-blocking and failed to be clean; this was explicitly tracked as repository hygiene debt.
 
-**Open close-out items:**
-1. Cargo.lock is not committed. Generate it using Cargo, commit it, then validate with --locked.
-2. cargo fmt --all -- --check currently reports formatting differences. Format the project consistently and make the check blocking.
-3. Run a separate Windows build/test using the declared Rust 1.95 minimum.
-4. Reconcile docs/DEPENDENCY_AUDIT.md with the dependency graph produced by the successful CI run. Its current statement that the resolved graph is unavailable is stale.
-5. Keep docs/DATABASE_IMPLEMENTATION_REPORT.md synchronized with the final published state; its historical branch/merge notes should not imply that the PR is still unmerged.
+**Stage 05.1 technical-debt close-out evidence:**
+- Close-out CI run [47025534079](https://github.com/raynottt/shiori/actions/runs/47025534079), tested source head `ca3dd31f59ea8eecb24cb1ccea5f23af01fcce93`.
+- `Cargo.lock` generated with Cargo 1.95.0, committed and used by all locked checks.
+- `cargo fmt --all` applied across repository Rust sources; blocking `cargo fmt --all -- --check` passed.
+- Windows x64/MSVC stable Rust 1.100.1: `cargo check --all-targets --locked`, all 26 unit + 3 integration tests, and `cargo build --release --locked` passed.
+- Windows x64/MSVC Rust 1.95.0: equivalent locked check, tests and release build passed.
+- `cargo tree -e features --locked` passed. The active graph contains `glow` and `rusqlite/bundled`, with no `wgpu` or `egui-wgpu` entries.
+- The same CI logs show Cargo downloaded optional wgpu-related package archives. The audit therefore claims active feature-tree absence only, not absence from the package cache.
 
-**Status:** Implementation merged and core CI validation passed; close-out items remain before the stage can be treated as fully release-ready.
+**Remaining verification limits:**
+- The desktop executable was not manually launched for GUI/visual verification.
+- Installer/package behavior and performance budgets were not measured.
+- The Rust connection reports the SQLite runtime version, but no separate runtime-version string is recorded in this CI report.
+
+**Status:** Stage 05 implementation is merged and its repository-hygiene close-out has passed both stable and declared Rust 1.95 Windows CI. The documentation/workflow close-out is submitted separately for review; Stage 06 remains a separate, unimplemented stage.
 
 ## 10. Stage 06 — Local Storage Engine
 
@@ -510,8 +488,8 @@ Every stage must:
 
 ## 18. Next work
 
-Stage 05 is merged and its core Windows compile/test/release checks passed. Before Stage 05 is considered fully closed, resolve the repository hygiene items listed in Section 9: commit Cargo.lock, make rustfmt clean and blocking, verify Rust 1.95, and reconcile the dependency audit/report.
+Stage 05 is merged to `main`. Its technical-debt close-out has passed on Windows x64/MSVC: the Cargo lockfile is committed on the close-out branch, repository formatting is clean and blocking, locked builds/tests pass on stable and Rust 1.95.0, and the active dependency feature graph is recorded. The documentation and CI maintenance commit is kept in a separate pull request targeting `main`; it must be reviewed and merged before beginning the next product stage.
 
-The next product stage is **Prompt 06 — Stage 06: Local Storage Engine**. It must build on the actual SQLite API and schema in main. It must not duplicate the asset metadata tables or bypass the import journal already created in Stage 05.
+The next product stage is **Prompt 06 — Stage 06: Local Storage Engine**. It must build on the actual SQLite API and schema in main. It must not duplicate the asset metadata tables or bypass the import journal already created in Stage 05. No Stage 06 code is included in this close-out.
 
 Do not start Stage 07 UI work during Stage 06. Do not implement URL import, mod management UI, image previews or release packaging ahead of their stages.

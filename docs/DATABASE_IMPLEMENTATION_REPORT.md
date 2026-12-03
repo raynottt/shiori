@@ -1,8 +1,9 @@
 # SHIORI Stage 05 — SQLite Data Layer Implementation Report
 
-**Date:** 2026-12-02  
+**Date:** 2026-12-03  
 **Repository:** raynottt/shiori  
-**Branch:** stage-05-sqlite-data-layer  
+**Implementation branch:** stage-05-sqlite-data-layer  
+**Technical-debt close-out branch:** chore/stage-05-tech-debt  
 **Base commit:** 4a500bb46bab3da68f2685719f5e8c39592cdf51  
 **Scope:** Stage 05 only — SQLite schema, migrations, connection, typed records and repositories
 
@@ -20,13 +21,15 @@ Stage 05 adds a synchronous local SQLite persistence layer independent of egui. 
 - Asset metadata, mod/asset relationship, provenance and import-job tables for future stages.
 - Rust unit and integration tests for migration, integrity and repository behavior.
 
-No query is executed in the render loop. The existing eframe/glow foundation and six-theme system are not modified.
+No query is executed in the render loop. The eframe/glow foundation and six official themes remain in place. The Stage 05 implementation's egui 0.37 style adapter was updated for the current theme API; no theme identifiers or definitions were changed.
 
 ## 2. Repository audit and working-tree boundary
 
-GitHub showed main at 4a500bb46bab3da68f2685719f5e8c39592cdf51, with a Rust foundation, glow-based eframe manifest, six themes and architecture documents. The inspected public tree had no Cargo.lock, database module or migration directory.
+The original Stage 05 implementation was based on the then-current `main` commit `4a500bb46bab3da68f2685719f5e8c39592cdf51`. At that implementation time, the execution environment had no local SHIORI checkout and no Cargo/Rust toolchain. The implementation work was therefore published on an isolated remote feature branch and its initial SQL was smoke-tested separately with Python SQLite. Those historical limitations are not the current validation result.
 
-There was no local SHIORI checkout in the execution workspace, so local git status, local branch metadata and local uncommitted/untracked changes could not be inspected. The earlier UI-shell overlay was not present in this workspace and was neither copied nor overwritten. Work was isolated on a new remote branch based on the verified main SHA. No existing UI/theme files were intentionally changed.
+Stage 05 was subsequently merged into `main` by PR #2 as merge commit `85aa172c3641ac0a24a1c2d997918dd2187a252f`.
+
+The Stage 05.1 close-out started from the latest `main` SHA `876a84f033e454965939a6d7db8c8f5b4c086227`. GitHub showed the expected Stage 05 merge and the committed roadmap update. A local checkout was not available in the tool environment (the public clone attempt could not resolve `github.com`), so a local pre-edit `git status` could not be run. A dedicated branch `chore/stage-05-tech-debt` was created from that exact main SHA. The Windows CI jobs used fresh GitHub Actions checkouts and inspected the actual branch commit under test. No changes were made directly to `main`.
 
 ## 3. SQLite binding and build decision
 
@@ -39,7 +42,7 @@ There was no local SHIORI checkout in the execution workspace, so local git stat
 
 Bundling compiles SQLite from the dependency's C sources and avoids a system SQLite DLL/version dependency for Windows packaging. No ORM, pool, async runtime, JSON framework, network provider or hashing implementation is added.
 
-The resolved Cargo feature graph and actual bundled runtime version could not be observed because Cargo is unavailable. See Sections 13–14.
+At initial implementation time the resolved Cargo feature graph could not be observed because Cargo was unavailable in that workspace. Subsequent Windows CI produced and inspected the active feature tree; see Section 13. The runtime diagnostics are exercised by tests, but the exact runtime-version string is not separately recorded in the workflow log.
 
 ## 4. Connection ownership and lifecycle
 
@@ -115,40 +118,27 @@ DatabaseError distinguishes connection/open, connection configuration, migration
 
 ## 10. Test coverage and execution result
 
-The latest Windows x64 / MSVC GitHub Actions run executed the current database test suite:
+The Stage 05.1 close-out GitHub Actions run [47025534079](https://github.com/raynottt/shiori/actions/runs/47025534079) executed the tests on Windows x64/MSVC using two toolchains:
 
-- Unit tests: **26 passed, 0 failed**.
-- Integration tests: **3 passed, 0 failed**.
-- Total: **29 passed, 0 failed**.
+- Stable Rust 1.100.1: **26 unit tests passed; 3 integration tests passed**.
+- Declared MSRV Rust 1.95.0: **26 unit tests passed; 3 integration tests passed**.
+
+No test failures, ignored tests or filtered tests were reported. The same run passed the all-targets compile and optimized release build on both toolchains.
 
 Coverage includes migration initialization/idempotence/rollback, future-schema rejection, connection PRAGMAs, busy-timeout classification, repository CRUD and ordering, missing-parent and same-game foreign keys, uniqueness and deletion restrictions, asset metadata integrity, tag normalization, settings persistence, and missing-record/query-limit behavior.
 
 ## 11. Files changed
 
-Created:
-- .github/workflows/stage-05-database.yml
-- migrations/0001_initial_schema.sql
-- src/database/mod.rs
-- src/database/connection.rs
-- src/database/error.rs
-- src/database/ids.rs
-- src/database/models.rs
-- src/database/migrations.rs
-- src/database/repositories.rs
-- src/database/tests.rs
-- tests/database_integration.rs
-- docs/DATABASE_IMPLEMENTATION_REPORT.md
+The original Stage 05 implementation files are listed above and remain part of the merged main history.
 
-Modified:
-- Cargo.toml
-- src/lib.rs
-- src/theme/egui.rs — compatibility fix for the egui 0.37 theme API; theme IDs and theme definitions remain unchanged
-- docs/DATABASE_SCHEMA.md
-- docs/DEPENDENCY_AUDIT.md
+Stage 05.1 close-out changes on `chore/stage-05-tech-debt`:
+- Added `Cargo.lock`, generated by Cargo 1.95.0; lockfile format version 4, 260 package entries.
+- Applied `cargo fmt --all` to the repository's Rust sources. Fourteen Rust source/test files required formatting changes; no Rust logic or database behavior was intentionally changed.
+- Updated `.github/workflows/stage-05-database.yml` to require formatting and locked checks on pull requests to main and pushes to main.
+- Updated `docs/DEPENDENCY_AUDIT.md` with the observed feature graph, toolchain versions, lockfile policy and precise wgpu download/feature-tree distinction.
+- Reconciled this report and the Stage 05 status in `docs/ROADMAP.md`.
 
-Not changed:
-- docs/ROADMAP.md
-- Cargo.lock — still absent from the published branch; Cargo generated its resolution only inside the CI runner
+No Cargo.toml dependency version, SQL migration, schema, database API or application feature was changed by Stage 05.1.
 
 ## 12. Scope limits
 
@@ -156,33 +146,49 @@ No storage root management, file import/copy/move/delete, BLAKE3 hashing, dedupl
 
 ## 13. Exact validation
 
-Validated on GitHub Actions run [47015744874](https://github.com/raynottt/shiori/actions/runs/47015744874), Windows x64 / MSVC, using stable Rust **1.100.1**. The run completed successfully for commit `34bf6a956822f6c63c41b9116cb9c614e0575aee`.
+### Stage 05 historical CI
 
-| Check | Result |
-|---|---|
-| `cargo check --all-targets` | PASS |
-| Unit tests | PASS — 26/26 |
-| Integration tests | PASS — 3/3 |
-| `cargo build --release` | PASS |
-| `cargo tree -e features` | PASS |
-| Guard against `wgpu` / `egui-wgpu` in the resolved feature graph | PASS |
+GitHub Actions run [47015744874](https://github.com/raynottt/shiori/actions/runs/47015744874) validated code head `34bf6a956822f6c63c41b9116cb9c614e0575aee` on Windows x64/MSVC with stable Rust 1.100.1. It passed `cargo check --all-targets`, 26 unit tests, 3 integration tests, `cargo build --release`, `cargo tree -e features` and the guard against active `wgpu`/`egui-wgpu` features. Its repository-wide rustfmt audit was non-blocking and emitted diffs; it is historical evidence, not a formatting pass.
 
-The feature graph confirms `eframe` with the `glow` backend and bundled `rusqlite 0.43.0` / `libsqlite3-sys 0.40.0`; the workflow explicitly fails if `wgpu` or `egui-wgpu` appears.
+### Stage 05.1 close-out CI
 
-**Formatting is not clean.** `cargo fmt --all -- --check` printed formatting diffs in the new database files as well as existing application code. The workflow marks this audit non-blocking so compile/tests can run; its green step status must not be interpreted as a clean rustfmt check.
+GitHub Actions run [47025534079](https://github.com/raynottt/shiori/actions/runs/47025534079) tested source head `ca3dd31f59ea8eecb24cb1ccea5f23af01fcce93` on Windows x64/MSVC. Both validation jobs checked out that exact commit.
 
-**Cargo.lock is still missing from the branch.** Cargo resolved dependencies in the GitHub Actions workspace, but the workflow did not commit the generated lockfile. Therefore dependency resolution is validated for this run, but the repository does not yet have a committed lockfile.
+| Command / check | Stable Rust 1.100.1 | Rust 1.95.0 |
+|---|---:|---:|
+| `cargo fmt --all -- --check` | PASS (blocking) | covered by stable formatting job |
+| `cargo check --all-targets --locked` | PASS | PASS |
+| `cargo test --all-targets --locked` | PASS — 26 unit + 3 integration | PASS — 26 unit + 3 integration |
+| `cargo build --release --locked` | PASS | PASS |
+| `cargo tree -e features --locked` | PASS | not duplicated |
+| Explicit active-tree guard for `wgpu` / `egui-wgpu` | PASS | not duplicated |
 
-The workflow used stable Rust 1.100.1, not the declared Rust 1.95 minimum; an explicit Rust 1.95 compatibility run remains outstanding. The release binary was built but not launched as a GUI application. No runtime GUI, installer, or performance result is claimed.
+Compiler versions from the logs:
+- Stable: rustc 1.100.1 (20ddd0171 2026-11-25); cargo 1.100.1 (3acc79c0c 2026-11-05).
+- Declared MSRV: rustc 1.95.0 (59807616e 2026-04-14); cargo 1.95.0 (f2d3ce0bd 2026-03-21).
 
-The independent SQL smoke test previously executed the migration with host Python SQLite 3.46.1. The current Cargo tests additionally exercise the Rust migration/repository code against the bundled SQLite build. The report does not claim a measured SQLite runtime version beyond the diagnostics exposed by the application.
+The lockfile was generated using `cargo +1.95.0 generate-lockfile`, committed, and then consumed by the checks with `--locked`. `cargo fmt --all` and the exact blocking `cargo fmt --all -- --check` both ran successfully. The bootstrap commit also passed `git diff --check`.
 
-## 14. Remaining actions
+The uploaded feature-graph artifact from run 47025534079 was inspected directly. It contains `eframe feature "glow"` and `rusqlite feature "bundled"`; there are zero active feature-tree matches for `wgpu v[0-9]` or `egui-wgpu v[0-9]`. The Cargo log also records downloads of optional archives `wgpu 30.0.2` and `egui-wgpu 0.37.0`; downloaded/cache presence is not conflated with active feature selection.
 
-1. Generate and commit a real `Cargo.lock` from Cargo's actual dependency resolution, then rerun validation with `--locked`.
-2. Apply rustfmt to the changed Rust files and add a dedicated changed-files formatting check without reformatting unrelated baseline files.
-3. Run a separate Windows x64 build/test job on Rust 1.95 to verify the declared minimum toolchain.
-4. Perform GUI launch/runtime diagnostics and performance measurements at the stages that require them.
+The close-out source commit modifies only Cargo.lock and rustfmt whitespace/layout in Rust files; database behavior, Cargo.toml dependency pins, SQL migrations and schema were not changed. Documentation/workflow close-out changes are subsequent to this code-validation head and are covered by the pull-request workflow.
+
+## 14. Remaining limitations
+
+The Stage 05.1 repository-hygiene items are verified:
+- `Cargo.lock` is committed on the close-out branch.
+- Repository rustfmt is clean and the CI formatter check is blocking.
+- Locked build/test commands pass on stable Rust 1.100.1 and the declared MSRV Rust 1.95.0.
+- The active dependency feature graph was captured and reviewed.
+- The workflow runs on relevant pull requests to `main` and pushes to `main`.
+
+The following are deliberately not claimed by this work:
+- Manual GUI launch or visual inspection.
+- Installer or packaged-application behavior.
+- Measured performance, memory use or startup/idle budgets.
+- A separately recorded runtime SQLite version string beyond the connection diagnostics API and tests.
+
+These items do not change SQLite semantics and were outside this repository-hygiene close-out. Stage 06 storage features remain unimplemented.
 
 ## 15. Roadmap confirmation
 
@@ -190,11 +196,10 @@ The implementation is limited to Stage 05 — SQLite Data Layer. `docs/ROADMAP.m
 
 ## 16. Git publication
 
-The implementation is published on `stage-05-sqlite-data-layer`, based on `main` commit `4a500bb46bab3da68f2685719f5e8c39592cdf51`. The validated code head is `34bf6a956822f6c63c41b9116cb9c614e0575aee`; the branch is separate from `main`.
-
-At the time of this report update:
-- `main` remains unchanged.
-- No Stage 05 changes have been merged into `main`.
-- The pre-existing Draft PR #1 points to the older `feat/sqlite-data-layer` branch, not this validated branch.
-- `Cargo.lock` remains absent and is explicitly tracked as outstanding.
-
+- Stage 05 implementation PR #2 was merged into `main` on 2026-12-03.
+- Stage 05 merge commit: `85aa172c3641ac0a24a1c2d997918dd2187a252f`.
+- Stage 05.1 baseline: `main` at `876a84f033e454965939a6d7db8c8f5b4c086227`.
+- Stage 05.1 branch: `chore/stage-05-tech-debt`.
+- Validated Rust/lockfile source head: `ca3dd31f59ea8eecb24cb1ccea5f23af01fcce93`.
+- The close-out is submitted as a separate pull request targeting `main`; it is not merged by this task.
+- `main` is unchanged by Stage 05.1.

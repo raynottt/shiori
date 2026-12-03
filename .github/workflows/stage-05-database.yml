@@ -42,61 +42,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  bootstrap-lock-and-format:
-    name: Bootstrap lockfile and repository formatting
-    if: github.event_name == 'push' && github.ref == 'refs/heads/chore/stage-05-tech-debt'
-    runs-on: windows-latest
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    steps:
-      - name: Check out branch
-        uses: actions/checkout@v4
-
-      - name: Install stable Rust formatter and Rust 1.95
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt
-
-      - name: Install declared MSRV toolchain
-        shell: pwsh
-        run: rustup toolchain install 1.95.0 --profile minimal
-
-      - name: Generate Cargo.lock with Rust 1.95 and format the repository once
-        shell: pwsh
-        run: |
-          if (Test-Path Cargo.lock) {
-            Write-Host "Cargo.lock already exists; bootstrap is complete."
-            exit 0
-          }
-
-          cargo +1.95.0 generate-lockfile
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          cargo fmt --all
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          cargo fmt --all -- --check
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          git diff --check
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          git add Cargo.lock src tests
-          git diff --cached --quiet
-          if ($LASTEXITCODE -ne 0) {
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "chore: generate Cargo.lock and apply rustfmt"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            git push origin "HEAD:$env:GITHUB_REF_NAME"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-
   windows-stable:
     name: Windows x64 / MSVC — stable
-    needs: bootstrap-lock-and-format
-    if: ${{ always() && (needs.bootstrap-lock-and-format.result == 'success' || needs.bootstrap-lock-and-format.result == 'skipped') }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -104,18 +51,31 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.head_ref || github.ref_name }}
+          fetch-depth: 0
 
       - name: Install stable Rust and rustfmt
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
 
-      - name: Report compiler and target
+      - name: Report compiler, target and checkout state
         shell: pwsh
         run: |
           rustc --version --verbose
           cargo --version
           rustup show active-toolchain
+          git status --short --branch
+
+      - name: Check patch whitespace
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq "pull_request") {
+            $range = "origin/$env:GITHUB_BASE_REF...HEAD"
+          } else {
+            $range = "HEAD^..HEAD"
+          }
+          git diff --check $range
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Check repository formatting (blocking)
         run: cargo fmt --all -- --check
@@ -150,8 +110,6 @@ jobs:
 
   windows-msrv:
     name: Windows x64 / MSVC — Rust 1.95.0 MSRV
-    needs: bootstrap-lock-and-format
-    if: ${{ always() && (needs.bootstrap-lock-and-format.result == 'success' || needs.bootstrap-lock-and-format.result == 'skipped') }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -159,6 +117,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.head_ref || github.ref_name }}
+          fetch-depth: 0
 
       - name: Install exact Rust 1.95.0 toolchain
         uses: dtolnay/rust-toolchain@1.95.0
