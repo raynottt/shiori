@@ -53,12 +53,7 @@ fn imported_asset_and_root_setting_survive_database_reopen() {
         .expect("persist selected storage root");
 
     let imported = storage
-        .import_file(
-            &source_path,
-            None,
-            &AtomicBool::new(false),
-            |_| {},
-        )
+        .import_file(&source_path, None, &AtomicBool::new(false), |_| {})
         .expect("import source");
     assert_eq!(imported.asset.content_hash, expected_hash);
     assert_eq!(imported.asset.byte_size, bytes.len() as u64);
