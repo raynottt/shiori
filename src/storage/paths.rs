@@ -178,13 +178,6 @@ impl StorageRoot {
         Ok(())
     }
 
-    pub(super) fn verify_directory(&self, path: &Path) -> Result<(), StorageError> {
-        self.ensure_contained(path)?;
-        let metadata = fs::symlink_metadata(path)
-            .map_err(|source| StorageError::io("inspect managed directory", path, source))?;
-        ensure_real_directory(path, &metadata)
-    }
-
     pub(super) fn verify_regular_file(&self, path: &Path) -> Result<fs::Metadata, StorageError> {
         self.ensure_contained(path)?;
         let metadata = fs::symlink_metadata(path)

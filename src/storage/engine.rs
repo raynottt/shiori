@@ -10,13 +10,13 @@ use blake3::Hasher;
 
 use crate::database::{
     AssetId, AssetRole, Database, ImportJob, ImportJobState, ModId, NewImportJob,
-    StorageRepository, StoredAsset, StoredAssetState,
+    StoredAsset, StoredAssetState,
 };
 
 use super::{
     COPY_BUFFER_BYTES, StorageError,
     paths::{
-        StorageRoot, decode_json_string, encode_hash, encode_json_string,
+        StorageRoot, decode_json_string, encode_json_string,
         resolve_relative_object_path,
     },
 };
