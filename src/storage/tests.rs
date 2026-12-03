@@ -781,6 +781,19 @@ fn existing_corrupt_canonical_object_is_never_overwritten_by_import() {
         .database_for_tests_asset_by_hash(&hash)
         .expect("read quarantined asset metadata");
     assert_eq!(asset.state, crate::database::StoredAssetState::Quarantined);
+
+    let repeated = engine.import_file(&source, None, &AtomicBool::new(false), |_| {});
+    assert!(repeated.is_err(), "quarantined content identity must not be silently reused");
+    assert_eq!(
+        fs::read(&canonical).expect("quarantined object retained"),
+        b"corrupted data at expected digest path"
+    );
+    let report = engine.recover(&AtomicBool::new(false), |_| {}).expect("report quarantined recovery");
+    assert!(!report.pending_recovery.is_empty());
+    assert_eq!(
+        engine.database_for_tests_asset_by_hash(&hash).expect("quarantined row remains").state,
+        crate::database::StoredAssetState::Quarantined
+    );
 }
 
 #[test]

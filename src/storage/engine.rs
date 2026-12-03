@@ -841,12 +841,23 @@ impl StorageEngine {
             }
         }
 
-        let asset = self.database.storage().prepare_finalization(
+        let asset = match self.database.storage().prepare_finalization(
             &job.id,
             &expected_hash,
             expected_size,
             &StorageRoot::relative_object_path(&expected_hash),
-        )?;
+        ) {
+            Ok(asset) => asset,
+            Err(error) => {
+                self.database.storage().mark_import_needs_recovery(
+                    &job.id,
+                    "asset_metadata_not_finalizable",
+                    &error.to_string(),
+                )?;
+                report.pending_recovery.push(job.id.clone());
+                return Ok(false);
+            }
+        };
         let job_id = job.id.clone();
         self.ensure_canonical_object(
             root,
