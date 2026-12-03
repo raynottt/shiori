@@ -1,0 +1,422 @@
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError},
+        Arc, Mutex,
+    },
+    thread::{self, JoinHandle},
+    time::Duration,
+};
+
+use crate::database::{AssetId, Database};
+
+use super::{
+    engine::{
+        AssetTarget, ImportProgress, ImportResult, RecoveryReport, RelocationResult,
+        StorageEngine, VerificationResult,
+    },
+    StorageError,
+};
+
+pub const STORAGE_COMMAND_QUEUE_CAPACITY: usize = 8;
+pub const STORAGE_EVENT_QUEUE_CAPACITY: usize = 64;
+
+#[derive(Debug)]
+pub struct OperationTicket {
+    pub id: String,
+    cancellation: Arc<AtomicBool>,
+}
+
+impl OperationTicket {
+    pub fn cancel(&self) {
+        self.cancellation.store(true, Ordering::Release);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancellation.load(Ordering::Acquire)
+    }
+}
+
+#[derive(Debug)]
+pub enum StorageOutcome {
+    RootConfigured(PathBuf),
+    Imported(ImportResult),
+    Verified(VerificationResult),
+    Relocated(RelocationResult),
+    Recovered(RecoveryReport),
+    Trashed(PathBuf),
+}
+
+#[derive(Debug)]
+pub enum StorageEvent {
+    Ready {
+        configured_root: Option<PathBuf>,
+        unavailable_root: Option<PathBuf>,
+    },
+    Progress {
+        operation_id: String,
+        progress: ImportProgress,
+    },
+    Finished {
+        operation_id: String,
+        result: Result<StorageOutcome, StorageError>,
+    },
+    Stopped,
+}
+
+enum StorageCommand {
+    ConfigureRoot {
+        id: String,
+        path: PathBuf,
+        cancel: Arc<AtomicBool>,
+    },
+    Import {
+        id: String,
+        source: PathBuf,
+        target: Option<AssetTarget>,
+        cancel: Arc<AtomicBool>,
+    },
+    Verify {
+        id: String,
+        asset_id: AssetId,
+        cancel: Arc<AtomicBool>,
+    },
+    Relocate {
+        id: String,
+        destination: PathBuf,
+        cancel: Arc<AtomicBool>,
+    },
+    Recover {
+        id: String,
+        cancel: Arc<AtomicBool>,
+    },
+    Trash {
+        id: String,
+        asset_id: AssetId,
+        cancel: Arc<AtomicBool>,
+    },
+    Shutdown,
+}
+
+/// A single bounded worker owns the Database and performs every potentially slow
+/// filesystem/SQLite operation away from the egui frame thread.
+pub struct StorageWorker {
+    sender: Option<SyncSender<StorageCommand>>,
+    events: Receiver<StorageEvent>,
+    active_cancellation: Arc<Mutex<Option<Arc<AtomicBool>>>>,
+    stopping: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl StorageWorker {
+    pub fn spawn(database: Database) -> Result<Self, StorageError> {
+        let (command_sender, command_receiver) =
+            mpsc::sync_channel(STORAGE_COMMAND_QUEUE_CAPACITY);
+        let (event_sender, event_receiver) = mpsc::sync_channel(STORAGE_EVENT_QUEUE_CAPACITY);
+        let (initialized_sender, initialized_receiver) = mpsc::sync_channel(1);
+        let active_cancellation = Arc::new(Mutex::new(None));
+        let stopping = Arc::new(AtomicBool::new(false));
+        let worker_active = Arc::clone(&active_cancellation);
+        let worker_stopping = Arc::clone(&stopping);
+
+        let thread = thread::Builder::new()
+            .name("shiori-storage".to_owned())
+            .spawn(move || {
+                let mut engine = match StorageEngine::open(database) {
+                    Ok(engine) => engine,
+                    Err(error) => {
+                        let _ = initialized_sender.send(Err(error));
+                        return;
+                    }
+                };
+
+                let ready = StorageEvent::Ready {
+                    configured_root: engine.configured_root().map(Path::to_path_buf),
+                    unavailable_root: engine.unavailable_root().map(Path::to_path_buf),
+                };
+                let _ = initialized_sender.send(Ok(()));
+                if event_sender.send(ready).is_err() {
+                    return;
+                }
+
+                while let Ok(command) = command_receiver.recv() {
+                    match command {
+                        StorageCommand::Shutdown => break,
+                        command => {
+                            let cancellation = command_cancellation(&command);
+                            if let Ok(mut active) = worker_active.lock() {
+                                *active = cancellation.clone();
+                            }
+
+                            if worker_stopping.load(Ordering::Acquire) {
+                                if let Some(flag) = cancellation {
+                                    flag.store(true, Ordering::Release);
+                                }
+                            }
+
+                            process_command(&mut engine, command, &event_sender, &worker_stopping);
+
+                            if let Ok(mut active) = worker_active.lock() {
+                                *active = None;
+                            }
+                        }
+                    }
+
+                    if worker_stopping.load(Ordering::Acquire) {
+                        // Queued requests are deliberately not started during shutdown.
+                        while let Ok(command) = command_receiver.try_recv() {
+                            if let StorageCommand::Shutdown = command {
+                                break;
+                            }
+                            let id = command_id(&command).to_owned();
+                            let _ = event_sender.send(StorageEvent::Finished {
+                                operation_id: id,
+                                result: Err(StorageError::Interrupted),
+                            });
+                        }
+                        break;
+                    }
+                }
+
+                let _ = event_sender.send(StorageEvent::Stopped);
+            })
+            .map_err(|source| StorageError::io("start storage worker thread", "shiori-storage", source))?;
+
+        match initialized_receiver.recv() {
+            Ok(Ok(())) => Ok(Self {
+                sender: Some(command_sender),
+                events: event_receiver,
+                active_cancellation,
+                stopping,
+                thread: Some(thread),
+            }),
+            Ok(Err(error)) => {
+                let _ = thread.join();
+                Err(error)
+            }
+            Err(_) => {
+                let _ = thread.join();
+                Err(StorageError::WorkerStopped)
+            }
+        }
+    }
+
+    pub fn submit_configure_root(&self, path: impl Into<PathBuf>) -> Result<OperationTicket, StorageError> {
+        self.submit(|id, cancel| StorageCommand::ConfigureRoot {
+            id,
+            path: path.into(),
+            cancel,
+        })
+    }
+
+    pub fn submit_import(
+        &self,
+        source: impl Into<PathBuf>,
+        target: Option<AssetTarget>,
+    ) -> Result<OperationTicket, StorageError> {
+        self.submit(|id, cancel| StorageCommand::Import {
+            id,
+            source: source.into(),
+            target,
+            cancel,
+        })
+    }
+
+    pub fn submit_verify(&self, asset_id: AssetId) -> Result<OperationTicket, StorageError> {
+        self.submit(|id, cancel| StorageCommand::Verify {
+            id,
+            asset_id,
+            cancel,
+        })
+    }
+
+    pub fn submit_relocation(&self, destination: impl Into<PathBuf>) -> Result<OperationTicket, StorageError> {
+        self.submit(|id, cancel| StorageCommand::Relocate {
+            id,
+            destination: destination.into(),
+            cancel,
+        })
+    }
+
+    pub fn submit_recovery(&self) -> Result<OperationTicket, StorageError> {
+        self.submit(|id, cancel| StorageCommand::Recover { id, cancel })
+    }
+
+    pub fn submit_trash_asset(&self, asset_id: AssetId) -> Result<OperationTicket, StorageError> {
+        self.submit(|id, cancel| StorageCommand::Trash {
+            id,
+            asset_id,
+            cancel,
+        })
+    }
+
+    fn submit<F>(&self, build: F) -> Result<OperationTicket, StorageError>
+    where
+        F: FnOnce(String, Arc<AtomicBool>) -> StorageCommand,
+    {
+        let sender = self.sender.as_ref().ok_or(StorageError::WorkerStopped)?;
+        let id = next_ticket_id();
+        let cancellation = Arc::new(AtomicBool::new(false));
+        let command = build(id.clone(), Arc::clone(&cancellation));
+        match sender.try_send(command) {
+            Ok(()) => Ok(OperationTicket { id, cancellation }),
+            Err(TrySendError::Full(_)) => Err(StorageError::QueueFull),
+            Err(TrySendError::Disconnected(_)) => Err(StorageError::WorkerStopped),
+        }
+    }
+
+    /// Non-blocking event access. Progress is best-effort and coalesced by byte threshold;
+    /// terminal results are sent to the bounded event queue.
+    pub fn try_recv_event(&self) -> Option<StorageEvent> {
+        match self.events.try_recv() {
+            Ok(event) => Some(event),
+            Err(TryRecvError::Empty | TryRecvError::Disconnected) => None,
+        }
+    }
+
+    pub fn recv_event_timeout(&self, timeout: Duration) -> Result<StorageEvent, StorageError> {
+        self.events.recv_timeout(timeout).map_err(|error| match error {
+            mpsc::RecvTimeoutError::Timeout => StorageError::Interrupted,
+            mpsc::RecvTimeoutError::Disconnected => StorageError::WorkerStopped,
+        })
+    }
+
+    pub fn shutdown(mut self) {
+        self.stop_and_join();
+    }
+
+    fn stop_and_join(&mut self) {
+        self.stopping.store(true, Ordering::Release);
+        if let Ok(active) = self.active_cancellation.lock() {
+            if let Some(cancellation) = active.as_ref() {
+                cancellation.store(true, Ordering::Release);
+            }
+        }
+        if let Some(sender) = self.sender.take() {
+            let _ = sender.send(StorageCommand::Shutdown);
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for StorageWorker {
+    fn drop(&mut self) {
+        self.stop_and_join();
+    }
+}
+
+fn process_command(
+    engine: &mut StorageEngine,
+    command: StorageCommand,
+    events: &SyncSender<StorageEvent>,
+    stopping: &AtomicBool,
+) {
+    let id = command_id(&command).to_owned();
+    let cancellation = command_cancellation(&command).expect("all operational commands carry cancellation");
+    let result = match command {
+        StorageCommand::ConfigureRoot { path, .. } => {
+            if cancellation.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
+                Err(StorageError::Cancelled)
+            } else {
+                engine.configure_root(&path).map(StorageOutcome::RootConfigured)
+            }
+        }
+        StorageCommand::Import { source, target, .. } => {
+            engine
+                .import_file(&source, target, &cancellation, |progress| {
+                    let _ = events.try_send(StorageEvent::Progress {
+                        operation_id: id.clone(),
+                        progress,
+                    });
+                })
+                .map(StorageOutcome::Imported)
+        }
+        StorageCommand::Verify { asset_id, .. } => {
+            if cancellation.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
+                Err(StorageError::Cancelled)
+            } else {
+                engine.verify_asset(asset_id).map(StorageOutcome::Verified)
+            }
+        }
+        StorageCommand::Relocate { destination, .. } => {
+            if cancellation.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
+                Err(StorageError::Cancelled)
+            } else {
+                engine
+                    .relocate_to(&destination, |progress| {
+                        let _ = events.try_send(StorageEvent::Progress {
+                            operation_id: id.clone(),
+                            progress,
+                        });
+                    })
+                    .map(StorageOutcome::Relocated)
+            }
+        }
+        StorageCommand::Recover { .. } => {
+            if cancellation.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
+                Err(StorageError::Cancelled)
+            } else {
+                engine
+                    .recover(|progress| {
+                        let _ = events.try_send(StorageEvent::Progress {
+                            operation_id: id.clone(),
+                            progress,
+                        });
+                    })
+                    .map(StorageOutcome::Recovered)
+            }
+        }
+        StorageCommand::Trash { asset_id, .. } => {
+            if cancellation.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
+                Err(StorageError::Cancelled)
+            } else {
+                engine.trash_asset(asset_id).map(StorageOutcome::Trashed)
+            }
+        }
+        StorageCommand::Shutdown => return,
+    };
+
+    let _ = events.send(StorageEvent::Finished {
+        operation_id: id,
+        result,
+    });
+}
+
+fn command_id(command: &StorageCommand) -> &str {
+    match command {
+        StorageCommand::ConfigureRoot { id, .. }
+        | StorageCommand::Import { id, .. }
+        | StorageCommand::Verify { id, .. }
+        | StorageCommand::Relocate { id, .. }
+        | StorageCommand::Recover { id, .. }
+        | StorageCommand::Trash { id, .. } => id,
+        StorageCommand::Shutdown => "shutdown",
+    }
+}
+
+fn command_cancellation(command: &StorageCommand) -> Option<Arc<AtomicBool>> {
+    match command {
+        StorageCommand::ConfigureRoot { cancel, .. }
+        | StorageCommand::Import { cancel, .. }
+        | StorageCommand::Verify { cancel, .. }
+        | StorageCommand::Relocate { cancel, .. }
+        | StorageCommand::Recover { cancel, .. }
+        | StorageCommand::Trash { cancel, .. } => Some(Arc::clone(cancel)),
+        StorageCommand::Shutdown => None,
+    }
+}
+
+fn next_ticket_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+    let sequence = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let time = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    format!("worker-{:x}-{:x}", time, sequence)
+}
