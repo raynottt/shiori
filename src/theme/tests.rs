@@ -1,8 +1,8 @@
 use eframe::egui::Color32;
 
 use super::{
-    all_themes, contrast_ratio, design::DESIGN, disabled_widget_visuals, theme_definition,
-    visuals_for, ThemeId, ThemeMode,
+    ThemeId, ThemeMode, all_themes, contrast_ratio, design::DESIGN, disabled_widget_visuals,
+    theme_definition, visuals_for,
 };
 
 const AA_TEXT: f32 = 4.5;
@@ -59,10 +59,26 @@ fn every_theme_has_complete_opaque_semantic_tokens() {
     for theme in all_themes() {
         let c = theme.colors;
         let tokens = [
-            c.background, c.surface, c.surface_elevated, c.border, c.border_subtle,
-            c.text_primary, c.text_secondary, c.text_muted, c.accent, c.accent_hover,
-            c.accent_active, c.accent_foreground, c.selection, c.selection_foreground,
-            c.success, c.warning, c.error, c.focus, c.disabled_text, c.disabled_surface,
+            c.background,
+            c.surface,
+            c.surface_elevated,
+            c.border,
+            c.border_subtle,
+            c.text_primary,
+            c.text_secondary,
+            c.text_muted,
+            c.accent,
+            c.accent_hover,
+            c.accent_active,
+            c.accent_foreground,
+            c.selection,
+            c.selection_foreground,
+            c.success,
+            c.warning,
+            c.error,
+            c.focus,
+            c.disabled_text,
+            c.disabled_surface,
             c.hyperlink,
         ];
 
@@ -78,22 +94,46 @@ fn every_theme_has_complete_opaque_semantic_tokens() {
 fn readable_text_meets_wcag_aa_contrast_baseline() {
     for theme in all_themes() {
         let c = theme.colors;
-        assert!(contrast_ratio(c.text_primary, c.background) >= AA_TEXT,
-            "{} primary text / background", theme.id.stable_id());
-        assert!(contrast_ratio(c.text_primary, c.surface) >= AA_TEXT,
-            "{} primary text / surface", theme.id.stable_id());
-        assert!(contrast_ratio(c.text_secondary, c.surface) >= AA_TEXT,
-            "{} secondary text / surface", theme.id.stable_id());
-        assert!(contrast_ratio(c.text_muted, c.surface) >= AA_TEXT,
-            "{} muted text / surface", theme.id.stable_id());
-        assert!(contrast_ratio(c.hyperlink, c.surface) >= AA_TEXT,
-            "{} hyperlink / surface", theme.id.stable_id());
-        assert!(contrast_ratio(c.success, c.surface) >= AA_TEXT,
-            "{} success / surface", theme.id.stable_id());
-        assert!(contrast_ratio(c.warning, c.surface) >= AA_TEXT,
-            "{} warning / surface", theme.id.stable_id());
-        assert!(contrast_ratio(c.error, c.surface) >= AA_TEXT,
-            "{} error / surface", theme.id.stable_id());
+        assert!(
+            contrast_ratio(c.text_primary, c.background) >= AA_TEXT,
+            "{} primary text / background",
+            theme.id.stable_id()
+        );
+        assert!(
+            contrast_ratio(c.text_primary, c.surface) >= AA_TEXT,
+            "{} primary text / surface",
+            theme.id.stable_id()
+        );
+        assert!(
+            contrast_ratio(c.text_secondary, c.surface) >= AA_TEXT,
+            "{} secondary text / surface",
+            theme.id.stable_id()
+        );
+        assert!(
+            contrast_ratio(c.text_muted, c.surface) >= AA_TEXT,
+            "{} muted text / surface",
+            theme.id.stable_id()
+        );
+        assert!(
+            contrast_ratio(c.hyperlink, c.surface) >= AA_TEXT,
+            "{} hyperlink / surface",
+            theme.id.stable_id()
+        );
+        assert!(
+            contrast_ratio(c.success, c.surface) >= AA_TEXT,
+            "{} success / surface",
+            theme.id.stable_id()
+        );
+        assert!(
+            contrast_ratio(c.warning, c.surface) >= AA_TEXT,
+            "{} warning / surface",
+            theme.id.stable_id()
+        );
+        assert!(
+            contrast_ratio(c.error, c.surface) >= AA_TEXT,
+            "{} error / surface",
+            theme.id.stable_id()
+        );
     }
 }
 
@@ -101,16 +141,28 @@ fn readable_text_meets_wcag_aa_contrast_baseline() {
 fn focus_and_selection_have_visible_non_text_and_text_contrast() {
     for theme in all_themes() {
         let c = theme.colors;
-        assert!(contrast_ratio(c.focus, c.background) >= NON_TEXT,
-            "{} focus / background", theme.id.stable_id());
-        assert!(contrast_ratio(c.focus, c.surface) >= NON_TEXT,
-            "{} focus / surface", theme.id.stable_id());
-        assert!(contrast_ratio(c.selection_foreground, c.selection) >= AA_TEXT,
-            "{} selected text / selection", theme.id.stable_id());
+        assert!(
+            contrast_ratio(c.focus, c.background) >= NON_TEXT,
+            "{} focus / background",
+            theme.id.stable_id()
+        );
+        assert!(
+            contrast_ratio(c.focus, c.surface) >= NON_TEXT,
+            "{} focus / surface",
+            theme.id.stable_id()
+        );
+        assert!(
+            contrast_ratio(c.selection_foreground, c.selection) >= AA_TEXT,
+            "{} selected text / selection",
+            theme.id.stable_id()
+        );
         // The selection stroke is the focus token, so selection is not communicated
         // by fill colour alone.
-        assert!(contrast_ratio(c.focus, c.surface) >= NON_TEXT,
-            "{} selection indicator / surface", theme.id.stable_id());
+        assert!(
+            contrast_ratio(c.focus, c.surface) >= NON_TEXT,
+            "{} selection indicator / surface",
+            theme.id.stable_id()
+        );
     }
 }
 
@@ -118,16 +170,28 @@ fn focus_and_selection_have_visible_non_text_and_text_contrast() {
 fn accent_and_disabled_states_remain_readable() {
     for theme in all_themes() {
         let c = theme.colors;
-        assert!(contrast_ratio(c.accent_foreground, c.accent) >= AA_TEXT,
-            "{} accent foreground / accent", theme.id.stable_id());
-        assert!(contrast_ratio(c.accent_foreground, c.accent_active) >= AA_TEXT,
-            "{} accent foreground / active accent", theme.id.stable_id());
-        assert!(contrast_ratio(c.disabled_text, c.disabled_surface) >= AA_TEXT,
-            "{} disabled text / disabled surface", theme.id.stable_id());
+        assert!(
+            contrast_ratio(c.accent_foreground, c.accent) >= AA_TEXT,
+            "{} accent foreground / accent",
+            theme.id.stable_id()
+        );
+        assert!(
+            contrast_ratio(c.accent_foreground, c.accent_active) >= AA_TEXT,
+            "{} accent foreground / active accent",
+            theme.id.stable_id()
+        );
+        assert!(
+            contrast_ratio(c.disabled_text, c.disabled_surface) >= AA_TEXT,
+            "{} disabled text / disabled surface",
+            theme.id.stable_id()
+        );
 
         let egui_disabled = composite(c.text_primary, c.surface, 0.75);
-        assert!(contrast_ratio(egui_disabled, c.surface) >= AA_TEXT,
-            "{} native egui disabled text remains readable", theme.id.stable_id());
+        assert!(
+            contrast_ratio(egui_disabled, c.surface) >= AA_TEXT,
+            "{} native egui disabled text remains readable",
+            theme.id.stable_id()
+        );
 
         let disabled = disabled_widget_visuals(theme);
         assert_eq!(disabled.bg_fill, c.disabled_surface);
@@ -164,8 +228,14 @@ fn each_theme_maps_every_egui_widget_state_and_surface() {
 #[test]
 fn design_scale_uses_the_shared_compact_desktop_values() {
     assert_eq!(
-        [DESIGN.spacing.xs, DESIGN.spacing.sm, DESIGN.spacing.md,
-            DESIGN.spacing.lg, DESIGN.spacing.xl, DESIGN.spacing.xxl],
+        [
+            DESIGN.spacing.xs,
+            DESIGN.spacing.sm,
+            DESIGN.spacing.md,
+            DESIGN.spacing.lg,
+            DESIGN.spacing.xl,
+            DESIGN.spacing.xxl
+        ],
         [4.0, 8.0, 12.0, 16.0, 24.0, 32.0]
     );
     assert_eq!(DESIGN.layout.standard_control_height, 28.0);

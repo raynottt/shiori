@@ -1,6 +1,6 @@
 use eframe::egui::{self, Align, Layout, RichText, Stroke};
 
-use crate::theme::{design::DESIGN, theme_definition, ThemeId};
+use crate::theme::{ThemeId, design::DESIGN, theme_definition};
 
 use super::style::panel_frame;
 
@@ -97,8 +97,7 @@ pub(crate) fn show(ui: &mut egui::Ui, selected_theme: &mut ThemeId) -> bool {
             ui.separator();
             ui.add_space(DESIGN.spacing.xs);
             ui.label(
-                RichText::new("Select an item to view its details.")
-                    .color(colors.text_secondary),
+                RichText::new("Select an item to view its details.").color(colors.text_secondary),
             );
         });
 
@@ -113,8 +112,7 @@ pub(crate) fn show(ui: &mut egui::Ui, selected_theme: &mut ThemeId) -> bool {
             );
             ui.add_space(DESIGN.spacing.sm);
             ui.label(
-                RichText::new("Application foundation is running.")
-                    .color(colors.text_secondary),
+                RichText::new("Application foundation is running.").color(colors.text_secondary),
             );
         });
 

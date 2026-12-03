@@ -20,19 +20,32 @@ pub enum EntityKind {
     Tag,
     Membership,
     Setting,
+    Asset,
 }
 
 #[derive(Debug)]
 pub enum DatabaseError {
     Connection(SqliteError),
     Configuration(SqliteError),
-    MigrationFailed { version: i64, source: SqliteError },
-    UnsupportedSchemaVersion { found: i64, supported: i64 },
+    MigrationFailed {
+        version: i64,
+        source: SqliteError,
+    },
+    UnsupportedSchemaVersion {
+        found: i64,
+        supported: i64,
+    },
     InvalidMigrationRegistry(String),
-    Constraint { kind: ConstraintKind, source: SqliteError },
+    Constraint {
+        kind: ConstraintKind,
+        source: SqliteError,
+    },
     Busy(SqliteError),
     Corrupt(SqliteError),
-    NotFound { entity: EntityKind, id: i64 },
+    NotFound {
+        entity: EntityKind,
+        id: i64,
+    },
     InvalidInput(String),
     Sqlite(SqliteError),
 }
@@ -82,9 +95,14 @@ impl fmt::Display for DatabaseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Connection(source) => write!(f, "could not open SQLite database: {source}"),
-            Self::Configuration(source) => write!(f, "could not configure SQLite connection: {source}"),
+            Self::Configuration(source) => {
+                write!(f, "could not configure SQLite connection: {source}")
+            }
             Self::MigrationFailed { version, source } => {
-                write!(f, "SQLite migration {version} failed and was rolled back: {source}")
+                write!(
+                    f,
+                    "SQLite migration {version} failed and was rolled back: {source}"
+                )
             }
             Self::UnsupportedSchemaVersion { found, supported } => write!(
                 f,
@@ -96,8 +114,12 @@ impl fmt::Display for DatabaseError {
             Self::Constraint { kind, source } => {
                 write!(f, "SQLite {kind:?} constraint violation: {source}")
             }
-            Self::Busy(source) => write!(f, "SQLite database remained busy until timeout: {source}"),
-            Self::Corrupt(source) => write!(f, "SQLite database is corrupt or not a database: {source}"),
+            Self::Busy(source) => {
+                write!(f, "SQLite database remained busy until timeout: {source}")
+            }
+            Self::Corrupt(source) => {
+                write!(f, "SQLite database is corrupt or not a database: {source}")
+            }
             Self::NotFound { entity, id } => write!(f, "{entity:?} record {id} was not found"),
             Self::InvalidInput(message) => write!(f, "invalid database input: {message}"),
             Self::Sqlite(source) => write!(f, "SQLite operation failed: {source}"),
@@ -124,5 +146,7 @@ impl Error for DatabaseError {
 }
 
 impl From<SqliteError> for DatabaseError {
-    fn from(value: SqliteError) -> Self { Self::from_sqlite(value) }
+    fn from(value: SqliteError) -> Self {
+        Self::from_sqlite(value)
+    }
 }

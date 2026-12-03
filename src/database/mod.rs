@@ -4,6 +4,7 @@ mod ids;
 mod migrations;
 mod models;
 mod repositories;
+mod storage_repository;
 
 #[cfg(test)]
 mod tests;
@@ -23,8 +24,12 @@ pub use models::{
     GameUpdate, ModRecord, ModSummary, ModUpdate, NewCollection, NewGame, NewMod, Setting, Tag,
 };
 pub use repositories::{
-    CollectionMembershipRepository, CollectionRepository, GameRepository, ModRepository,
-    normalize_tag_name, SettingsRepository, TagRepository, MAX_QUERY_LIMIT, MAX_SETTING_BYTES,
+    normalize_tag_name, CollectionMembershipRepository, CollectionRepository, GameRepository,
+    ModRepository, SettingsRepository, TagRepository, MAX_QUERY_LIMIT, MAX_SETTING_BYTES,
+};
+pub use storage_repository::{
+    AssetRole, ImportJob, ImportJobState, NewImportJob, RelocationJournal, StorageRepository,
+    StoredAsset, StoredAssetState,
 };
 
 /// Owns one configured SQLite connection. It is deliberately neither global nor pooled.
@@ -35,7 +40,7 @@ pub struct Database {
 
 impl Database {
     /// Opens a file-backed SQLite database, configures WAL and verifies connection PRAGMAs.
-    /// Schema migrations are explicit; call [`Database::migrate`] before repository access.
+    /// Schema migrations are explicit; call migrate() before repository access.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, DatabaseError> {
         let (connection, diagnostics) = connection::open_file(path.as_ref())?;
         Ok(Self { connection, diagnostics })
@@ -59,7 +64,9 @@ impl Database {
             .map_err(DatabaseError::from_sqlite)
     }
 
-    pub fn diagnostics(&self) -> &ConnectionDiagnostics { &self.diagnostics }
+    pub fn diagnostics(&self) -> &ConnectionDiagnostics {
+        &self.diagnostics
+    }
 
     pub fn games(&self) -> GameRepository<'_> {
         GameRepository::new(&self.connection)
@@ -83,5 +90,10 @@ impl Database {
 
     pub fn settings(&self) -> SettingsRepository<'_> {
         SettingsRepository::new(&self.connection)
+    }
+
+    /// Provides the storage journal and asset metadata repositories over this owned connection.
+    pub fn storage(&self) -> StorageRepository<'_> {
+        StorageRepository::new(&self.connection)
     }
 }

@@ -1,6 +1,6 @@
 use eframe::egui::{self, Color32, Stroke};
 
-use super::{design::DESIGN, ThemeDefinition, ThemeMode};
+use super::{ThemeDefinition, ThemeMode, design::DESIGN};
 
 fn widget_visuals(
     background: Color32,
@@ -45,8 +45,7 @@ pub fn visuals_for(theme: &ThemeDefinition) -> egui::Visuals {
     visuals.error_fg_color = colors.error;
     visuals.text_cursor.stroke = Stroke::new(2.0, colors.focus);
     visuals.ime_composition.active_underline_stroke = Stroke::new(1.5, colors.focus);
-    visuals.ime_composition.inactive_underline_stroke =
-        Stroke::new(1.0, colors.border_subtle);
+    visuals.ime_composition.inactive_underline_stroke = Stroke::new(1.0, colors.border_subtle);
     visuals.selection.bg_fill = colors.selection;
     visuals.selection.stroke = Stroke::new(1.5, colors.focus);
 
@@ -102,9 +101,7 @@ pub fn visuals_for(theme: &ThemeDefinition) -> egui::Visuals {
 }
 
 /// A complete disabled-state style for controls that need explicit SHIORI disabled tokens.
-pub fn disabled_widget_visuals(
-    theme: &ThemeDefinition,
-) -> egui::style::WidgetVisuals {
+pub fn disabled_widget_visuals(theme: &ThemeDefinition) -> egui::style::WidgetVisuals {
     widget_visuals(
         theme.colors.disabled_surface,
         theme.colors.disabled_surface,
@@ -127,11 +124,9 @@ pub fn apply_theme(context: &egui::Context, theme: &ThemeDefinition) {
     context.set_theme(egui_theme);
 
     let mut style = (*context.style_of(egui_theme)).clone();
-    style.spacing.item_spacing =
-        egui::vec2(DESIGN.spacing.standard, DESIGN.spacing.standard);
+    style.spacing.item_spacing = egui::vec2(DESIGN.spacing.standard, DESIGN.spacing.standard);
     style.spacing.button_padding = egui::vec2(8.0, 4.0);
-    style.spacing.interact_size =
-        egui::vec2(28.0, DESIGN.layout.standard_control_height);
+    style.spacing.interact_size = egui::vec2(28.0, DESIGN.layout.standard_control_height);
     style.spacing.indent = DESIGN.spacing.lg;
     style.compact_menu_style = true;
     style.visuals = visuals_for(theme);

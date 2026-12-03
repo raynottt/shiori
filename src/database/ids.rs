@@ -1,13 +1,24 @@
-use std::{error::Error, fmt, time::{SystemTime, UNIX_EPOCH}};
+use std::{
+    error::Error,
+    fmt,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
-use rusqlite::{types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef}, Result as SqlResult};
+use rusqlite::{
+    Result as SqlResult,
+    types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef},
+};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct InvalidId(pub i64);
 
 impl fmt::Display for InvalidId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "database identifiers must be positive; received {}", self.0)
+        write!(
+            f,
+            "database identifiers must be positive; received {}",
+            self.0
+        )
     }
 }
 
@@ -20,19 +31,29 @@ macro_rules! database_id {
 
         impl $name {
             pub fn new(value: i64) -> Result<Self, InvalidId> {
-                if value > 0 { Ok(Self(value)) } else { Err(InvalidId(value)) }
+                if value > 0 {
+                    Ok(Self(value))
+                } else {
+                    Err(InvalidId(value))
+                }
             }
 
-            pub const fn get(self) -> i64 { self.0 }
+            pub const fn get(self) -> i64 {
+                self.0
+            }
         }
 
         impl TryFrom<i64> for $name {
             type Error = InvalidId;
-            fn try_from(value: i64) -> Result<Self, Self::Error> { Self::new(value) }
+            fn try_from(value: i64) -> Result<Self, Self::Error> {
+                Self::new(value)
+            }
         }
 
         impl From<$name> for i64 {
-            fn from(value: $name) -> Self { value.0 }
+            fn from(value: $name) -> Self {
+                value.0
+            }
         }
 
         impl ToSql for $name {
@@ -61,16 +82,19 @@ database_id!(TagId);
 pub struct UtcTimestamp(i64);
 
 impl UtcTimestamp {
-    pub const fn from_unix_millis(value: i64) -> Self { Self(value) }
+    pub const fn from_unix_millis(value: i64) -> Self {
+        Self(value)
+    }
 
-    pub const fn as_unix_millis(self) -> i64 { self.0 }
+    pub const fn as_unix_millis(self) -> i64 {
+        self.0
+    }
 
     pub fn now() -> Result<Self, TimestampError> {
         let elapsed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| TimestampError::BeforeUnixEpoch)?;
-        let millis = i64::try_from(elapsed.as_millis())
-            .map_err(|_| TimestampError::OutOfRange)?;
+        let millis = i64::try_from(elapsed.as_millis()).map_err(|_| TimestampError::OutOfRange)?;
         Ok(Self(millis))
     }
 
@@ -109,7 +133,9 @@ impl fmt::Display for TimestampError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::BeforeUnixEpoch => f.write_str("system clock is before the Unix epoch"),
-            Self::OutOfRange => f.write_str("timestamp is outside the representable system time range"),
+            Self::OutOfRange => {
+                f.write_str("timestamp is outside the representable system time range")
+            }
         }
     }
 }
@@ -141,7 +167,10 @@ mod tests {
         let system_time = timestamp.to_system_time().expect("valid system time");
         assert_eq!(
             UtcTimestamp::from_unix_millis(
-                system_time.duration_since(UNIX_EPOCH).expect("after epoch").as_millis() as i64
+                system_time
+                    .duration_since(UNIX_EPOCH)
+                    .expect("after epoch")
+                    .as_millis() as i64
             ),
             timestamp
         );
