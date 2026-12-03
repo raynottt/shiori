@@ -341,20 +341,23 @@ fn process_command(
                     .map(StorageOutcome::RootConfigured)
             }
         }
-        StorageCommand::Import { source, target, .. } => engine
-            .import_file(&source, target, &cancellation, {
-                let mut emitted = 0_u8;
-                move |progress| {
-                    if emitted < 4 {
-                        emitted += 1;
-                        let _ = events.try_send(StorageEvent::Progress {
-                            operation_id: id.clone(),
-                            progress,
-                        });
+        StorageCommand::Import { source, target, .. } => {
+            let progress_id = id.clone();
+            engine
+                .import_file(&source, target, &cancellation, {
+                    let mut emitted = 0_u8;
+                    move |progress| {
+                        if emitted < 4 {
+                            emitted += 1;
+                            let _ = events.try_send(StorageEvent::Progress {
+                                operation_id: progress_id.clone(),
+                                progress,
+                            });
+                        }
                     }
-                }
-            })
-            .map(StorageOutcome::Imported),
+                })
+                .map(StorageOutcome::Imported)
+        },
         StorageCommand::Verify { asset_id, .. } => {
             if cancellation.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
                 Err(StorageError::Cancelled)
@@ -368,6 +371,7 @@ fn process_command(
             if cancellation.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
                 Err(StorageError::Cancelled)
             } else {
+                let progress_id = id.clone();
                 engine
                     .relocate_to(&destination, &cancellation, {
                         let mut emitted = 0_u8;
@@ -375,7 +379,7 @@ fn process_command(
                             if emitted < 4 {
                                 emitted += 1;
                                 let _ = events.try_send(StorageEvent::Progress {
-                                    operation_id: id.clone(),
+                                    operation_id: progress_id.clone(),
                                     progress,
                                 });
                             }
@@ -388,6 +392,7 @@ fn process_command(
             if cancellation.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
                 Err(StorageError::Cancelled)
             } else {
+                let progress_id = id.clone();
                 engine
                     .recover(&cancellation, {
                         let mut emitted = 0_u8;
@@ -395,7 +400,7 @@ fn process_command(
                             if emitted < 4 {
                                 emitted += 1;
                                 let _ = events.try_send(StorageEvent::Progress {
-                                    operation_id: id.clone(),
+                                    operation_id: progress_id.clone(),
                                     progress,
                                 });
                             }

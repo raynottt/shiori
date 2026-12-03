@@ -3,7 +3,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use crate::database::{AssetId, DatabaseError};
+use crate::database::AssetId;
 
 use super::StorageError;
 
@@ -12,11 +12,9 @@ const CONTROL_DIR: &str = ".shiori";
 #[derive(Clone, Debug)]
 pub(super) struct StorageRoot {
     canonical: PathBuf,
-    control: PathBuf,
     objects: PathBuf,
     staging: PathBuf,
     trash: PathBuf,
-    metadata: PathBuf,
 }
 
 impl StorageRoot {
@@ -41,7 +39,7 @@ impl StorageRoot {
     pub(super) fn open_existing(path: &Path) -> Result<Self, StorageError> {
         validate_user_root_path(path)?;
         let metadata = fs::symlink_metadata(path)
-            .map_err(|source| StorageError::StorageUnavailable(path.to_path_buf()))?;
+            .map_err(|_| StorageError::StorageUnavailable(path.to_path_buf()))?;
         ensure_real_directory(path, &metadata)?;
         let canonical = fs::canonicalize(path).map_err(|source| {
             StorageError::io("canonicalize configured storage root", path, source)
@@ -62,18 +60,16 @@ impl StorageRoot {
                 ensure_directory(directory)?;
             } else {
                 let value = fs::symlink_metadata(directory)
-                    .map_err(|source| StorageError::StorageUnavailable(directory.to_path_buf()))?;
+                    .map_err(|_| StorageError::StorageUnavailable(directory.to_path_buf()))?;
                 ensure_real_directory(directory, &value)?;
             }
         }
 
         Ok(Self {
             canonical,
-            control,
             objects,
             staging,
             trash,
-            metadata,
         })
     }
 
@@ -190,13 +186,6 @@ impl StorageRoot {
         Ok(metadata)
     }
 
-    pub(super) fn control_path(&self) -> &Path {
-        &self.control
-    }
-
-    pub(super) fn metadata_path(&self) -> &Path {
-        &self.metadata
-    }
 }
 
 pub(super) fn validate_user_root_path(path: &Path) -> Result<(), StorageError> {

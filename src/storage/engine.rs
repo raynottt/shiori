@@ -43,6 +43,7 @@ pub enum ImportPhase {
     Copying,
     Verifying,
     Finalizing,
+    Relocating,
     Cleaning,
 }
 
@@ -461,7 +462,7 @@ impl StorageEngine {
                         let (hash, size) = hash_existing_file_cancellable(
                             root,
                             &canonical,
-                            Some(cancellation),
+                            cancellation,
                             |_| {},
                         )?;
                         if size != asset.byte_size || hash != asset.content_hash {
@@ -825,7 +826,7 @@ impl StorageEngine {
         }
 
         match hash_existing_file_cancellable(root, &path, Some(cancellation), |_| {}) {
-            Ok((hash, size)) if size != asset.byte_size => {
+            Ok((_hash, size)) if size != asset.byte_size => {
                 self.database
                     .storage()
                     .set_asset_state(asset.id, StoredAssetState::Quarantined)?;
@@ -1454,8 +1455,6 @@ where
     let mut buffer = vec![0_u8; COPY_BUFFER_BYTES];
     let mut byte_size = 0_u64;
     let mut last_reported = 0_u64;
-    let mut injected = false;
-
     loop {
         if cancellation.load(Ordering::Acquire) {
             return Err(StorageError::Cancelled);
@@ -1490,8 +1489,7 @@ where
             });
             last_reported = byte_size;
         }
-        if inject_during_copy && !injected {
-            injected = true;
+        if inject_during_copy {
             return Err(StorageError::Interrupted);
         }
     }
@@ -1691,7 +1689,7 @@ fn next_operation_id() -> String {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum ImportFailPoint {
+pub(super) enum ImportFailPoint {
     AfterJobCreated,
     DuringCopy,
     AfterStaged,
