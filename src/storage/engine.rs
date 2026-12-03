@@ -1468,7 +1468,9 @@ impl StorageEngine {
                         }
                     }
                     Err(source_error) if source_error.kind() == io::ErrorKind::NotFound => {
-                        self.database.storage().set_asset_state(asset.id, StoredAssetState::Missing)?;
+                        self.database
+                            .storage()
+                            .set_asset_state(asset.id, StoredAssetState::Missing)?;
                         return Err(StorageError::AssetObjectMissing(source));
                     }
                     Err(source_error) => {
