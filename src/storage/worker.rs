@@ -315,7 +315,13 @@ fn process_command(
     stopping: &AtomicBool,
 ) {
     let id = command_id(&command).to_owned();
-    let cancellation = command_cancellation(&command).expect("all operational commands carry cancellation");
+    let Some(cancellation) = command_cancellation(&command) else {
+        let _ = events.send(StorageEvent::Finished {
+            operation_id: id,
+            result: Err(StorageError::WorkerStopped),
+        });
+        return;
+    };
     let result = match command {
         StorageCommand::ConfigureRoot { path, .. } => {
             if cancellation.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
@@ -326,11 +332,17 @@ fn process_command(
         }
         StorageCommand::Import { source, target, .. } => {
             engine
-                .import_file(&source, target, &cancellation, |progress| {
-                    let _ = events.try_send(StorageEvent::Progress {
-                        operation_id: id.clone(),
-                        progress,
-                    });
+                .import_file(&source, target, &cancellation, {
+                    let mut emitted = 0_u8;
+                    move |progress| {
+                        if emitted < 4 {
+                            emitted += 1;
+                            let _ = events.try_send(StorageEvent::Progress {
+                                operation_id: id.clone(),
+                                progress,
+                            });
+                        }
+                    }
                 })
                 .map(StorageOutcome::Imported)
         }
@@ -338,7 +350,7 @@ fn process_command(
             if cancellation.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
                 Err(StorageError::Cancelled)
             } else {
-                engine.verify_asset(asset_id).map(StorageOutcome::Verified)
+                engine.verify_asset(asset_id, &cancellation).map(StorageOutcome::Verified)
             }
         }
         StorageCommand::Relocate { destination, .. } => {
@@ -346,11 +358,17 @@ fn process_command(
                 Err(StorageError::Cancelled)
             } else {
                 engine
-                    .relocate_to(&destination, |progress| {
-                        let _ = events.try_send(StorageEvent::Progress {
-                            operation_id: id.clone(),
-                            progress,
-                        });
+                    .relocate_to(&destination, &cancellation, {
+                        let mut emitted = 0_u8;
+                        move |progress| {
+                            if emitted < 4 {
+                                emitted += 1;
+                                let _ = events.try_send(StorageEvent::Progress {
+                                    operation_id: id.clone(),
+                                    progress,
+                                });
+                            }
+                        }
                     })
                     .map(StorageOutcome::Relocated)
             }
@@ -360,11 +378,17 @@ fn process_command(
                 Err(StorageError::Cancelled)
             } else {
                 engine
-                    .recover(|progress| {
-                        let _ = events.try_send(StorageEvent::Progress {
-                            operation_id: id.clone(),
-                            progress,
-                        });
+                    .recover(&cancellation, {
+                        let mut emitted = 0_u8;
+                        move |progress| {
+                            if emitted < 4 {
+                                emitted += 1;
+                                let _ = events.try_send(StorageEvent::Progress {
+                                    operation_id: id.clone(),
+                                    progress,
+                                });
+                            }
+                        }
                     })
                     .map(StorageOutcome::Recovered)
             }
@@ -373,7 +397,7 @@ fn process_command(
             if cancellation.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
                 Err(StorageError::Cancelled)
             } else {
-                engine.trash_asset(asset_id).map(StorageOutcome::Trashed)
+                engine.trash_asset(asset_id, &cancellation).map(StorageOutcome::Trashed)
             }
         }
         StorageCommand::Shutdown => return,
