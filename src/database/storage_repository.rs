@@ -472,11 +472,20 @@ impl<'connection> StorageRepository<'connection> {
                 asset.id.get()
             )));
         }
-        if asset.state == StoredAssetState::PendingDelete {
-            return Err(DatabaseError::InvalidInput(format!(
-                "asset {} is pending deletion and cannot be reused",
-                asset.id.get()
-            )));
+        match asset.state {
+            StoredAssetState::PendingDelete => {
+                return Err(DatabaseError::InvalidInput(format!(
+                    "asset {} is pending deletion and cannot be reused",
+                    asset.id.get()
+                )));
+            }
+            StoredAssetState::Quarantined => {
+                return Err(DatabaseError::InvalidInput(format!(
+                    "asset {} is quarantined and requires explicit verification/review before reuse",
+                    asset.id.get()
+                )));
+            }
+            StoredAssetState::Staging | StoredAssetState::Available | StoredAssetState::Missing => {}
         }
         tx.execute(
             "UPDATE import_jobs
@@ -539,10 +548,18 @@ impl<'connection> StorageRepository<'connection> {
                 ));
             }
         }
-        if asset.state == StoredAssetState::PendingDelete {
-            return Err(DatabaseError::InvalidInput(
-                "cannot finalize an asset pending deletion".to_owned(),
-            ));
+        match asset.state {
+            StoredAssetState::PendingDelete => {
+                return Err(DatabaseError::InvalidInput(
+                    "cannot finalize an asset pending deletion".to_owned(),
+                ));
+            }
+            StoredAssetState::Quarantined => {
+                return Err(DatabaseError::InvalidInput(
+                    "cannot finalize an asset while it is quarantined".to_owned(),
+                ));
+            }
+            StoredAssetState::Staging | StoredAssetState::Available | StoredAssetState::Missing => {}
         }
 
         if let (Some(mod_id), Some(role), Some(original_name)) = (
