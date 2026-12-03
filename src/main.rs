@@ -1,5 +1,5 @@
 use eframe::egui;
-use shiori::{app::ShioriApp, APP_NAME};
+use shiori::{APP_NAME, app::ShioriApp};
 
 fn main() {
     let native_options = eframe::NativeOptions {

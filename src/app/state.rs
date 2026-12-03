@@ -1,6 +1,6 @@
 use eframe::egui;
 
-use crate::theme::{apply_theme, theme_definition, ThemeId};
+use crate::theme::{ThemeId, apply_theme, theme_definition};
 
 pub struct ShioriApp {
     /// Runtime-only preference until the SQLite settings stage.

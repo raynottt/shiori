@@ -134,3 +134,22 @@ Collection deletion cascades membership links only. Mod deletion cascades member
 ## 11. Current limits
 
 Schema version 1 is the only production migration. Multi-version upgrade behavior is covered using synthetic test migrations. No backup/restore, asset lifecycle, import orchestration, provider retrieval, advanced search, application use cases or UI data flow is included. The Rust tests and bundled SQLite runtime must still be verified under the project toolchain; see DATABASE_IMPLEMENTATION_REPORT.md.
+
+
+## Stage 06 forward migration — schema version 2
+
+Stage 06 adds `migrations/0002_storage_import_intent.sql`. Migration `0001_initial_schema.sql` remains unchanged.
+
+The version 2 migration extends the existing `import_jobs` table with:
+
+| Column | Type / constraint | Purpose |
+|---|---|---|
+| `target_mod_id` | INTEGER, FK `mods(id)`, `ON DELETE SET NULL` | Intended mod association to be completed after the canonical object is verified |
+| `asset_role` | TEXT CHECK archive/patch/documentation/preview/other | Requested `mod_assets.role` |
+| `original_name` | TEXT CHECK non-empty, <=512 UTF-8 bytes | User/source-facing filename metadata |
+
+Index added: `idx_import_jobs_target_mod(target_mod_id)`.
+
+The three intent fields are set together by the typed storage repository when a mod association is requested. When no mod target is specified, they remain NULL. If the target mod is removed before import completion, the FK sets `target_mod_id` to NULL; the physical asset may still be committed without creating a mod link.
+
+The extension preserves the Stage 05 state enumeration and reuses `settings` for root/relocation configuration. Asset content remains outside SQLite.
