@@ -1468,7 +1468,8 @@ impl StorageEngine {
                         }
                     }
                     Err(source_error) if source_error.kind() == io::ErrorKind::NotFound => {
-                        return Ok(());
+                        self.database.storage().set_asset_state(asset.id, StoredAssetState::Missing)?;
+                        return Err(StorageError::AssetObjectMissing(source));
                     }
                     Err(source_error) => {
                         return Err(StorageError::io(
@@ -1494,6 +1495,9 @@ impl StorageEngine {
             let (hash, size) = hash_existing_file_cancellable(root, &source, cancellation, |_| {})?;
             if hash != asset.content_hash || size != asset.byte_size {
                 return Err(StorageError::CorruptExistingObject(source));
+            }
+            if cancellation.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+                return Err(StorageError::Cancelled);
             }
             fs::remove_file(&source).map_err(|source_error| {
                 StorageError::io(

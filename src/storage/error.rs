@@ -22,6 +22,7 @@ pub enum StorageError {
     SourceChanged(PathBuf),
     AssetNotFound(AssetId),
     CorruptExistingObject(PathBuf),
+    AssetObjectMissing(PathBuf),
     UnsupportedFilesystem {
         path: PathBuf,
         source: io::Error,
@@ -110,6 +111,11 @@ impl fmt::Display for StorageError {
             Self::CorruptExistingObject(path) => write!(
                 f,
                 "an object already exists at the content-addressed path but does not match its recorded hash: {}",
+                path.display()
+            ),
+            Self::AssetObjectMissing(path) => write!(
+                f,
+                "the database asset refers to a missing physical object: {}",
                 path.display()
             ),
             Self::UnsupportedFilesystem { path, source } => write!(
