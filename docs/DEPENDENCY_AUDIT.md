@@ -1,9 +1,9 @@
 # SHIORI Dependency Audit
 
-**Audit date:** 2026-12-03  
-**Repository baseline for Stage 05.1:** `main` at `876a84f033e454965939a6d7db8c8f5b4c086227`  
-**Stage 05 merge:** `85aa172c3641ac0a24a1c2d997918dd2187a252f`  
-**Validated close-out source head:** `ca3dd31f59ea8eecb24cb1ccea5f23af01fcce93`  
+**Audit date:** 2026-12-03
+**Repository baseline for Stage 05.1:** `main` at `876a84f033e454965939a6d7db8c8f5b4c086227`
+**Stage 05 merge:** `85aa172c3641ac0a24a1c2d997918dd2187a252f`
+**Validated close-out source head:** `ca3dd31f59ea8eecb24cb1ccea5f23af01fcce93`
 **Status:** Lockfile, repository formatting, stable build, Rust 1.95 MSRV and active feature-graph checks verified by Windows x64/MSVC CI run [47025534079](https://github.com/raynottt/shiori/actions/runs/47025534079).
 
 ## Existing native stack
@@ -61,7 +61,7 @@ The feature graph is a build-configuration observation for the tested revision a
 
 ## Windows x64 / MSVC validation
 
-Close-out workflow run: [47025534079](https://github.com/raynottt/shiori/actions/runs/47025534079)  
+Close-out workflow run: [47025534079](https://github.com/raynottt/shiori/actions/runs/47025534079)
 Tested source head: `ca3dd31f59ea8eecb24cb1ccea5f23af01fcce93`.
 
 | Toolchain | Exact compiler / Cargo | Check | Tests | Release build |

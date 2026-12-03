@@ -1,9 +1,9 @@
 # SHIORI Stage 05 — SQLite Data Layer Implementation Report
 
-**Date:** 2026-12-03  
+**Date:** 2026-12-03
 **Repository:** raynottt/shiori  
-**Implementation branch:** stage-05-sqlite-data-layer  
-**Technical-debt close-out branch:** chore/stage-05-tech-debt  
+**Implementation branch:** stage-05-sqlite-data-layer
+**Technical-debt close-out branch:** chore/stage-05-tech-debt
 **Base commit:** 4a500bb46bab3da68f2685719f5e8c39592cdf51  
 **Scope:** Stage 05 only — SQLite schema, migrations, connection, typed records and repositories
 
