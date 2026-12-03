@@ -126,7 +126,6 @@ impl StorageWorker {
         let worker_stopping = Arc::clone(&stopping);
         let pending_operations = Arc::new(AtomicUsize::new(0));
         let queued_progress_events = Arc::new(AtomicUsize::new(0));
-        let worker_pending = Arc::clone(&pending_operations);
         let worker_progress = Arc::clone(&queued_progress_events);
 
         let thread = thread::Builder::new()

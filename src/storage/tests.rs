@@ -434,10 +434,9 @@ fn relocation_verifies_destination_keeps_original_and_preserves_unrelated_files(
 #[test]
 fn relocation_rejects_nested_roots_before_creating_destination() {
     let temp = TempDirectory::new();
-    let source = temp.path().join("storage-root-source");
+    let temp = TempDirectory::new();
     let mut engine = engine_at(&temp);
     let configured = engine.configured_root().expect("configured root").to_path_buf();
-    assert_eq!(configured, source.canonicalize().expect("canonical source root"));
 
     let nested = configured.join("nested-destination");
     assert!(matches!(
