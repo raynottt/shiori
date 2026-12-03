@@ -432,6 +432,28 @@ fn relocation_verifies_destination_keeps_original_and_preserves_unrelated_files(
 }
 
 #[test]
+fn relocation_rejects_nested_roots_before_creating_destination() {
+    let temp = TempDirectory::new();
+    let source = temp.path().join("storage-root-source");
+    let mut engine = engine_at(&temp);
+    let configured = engine.configured_root().expect("configured root").to_path_buf();
+    assert_eq!(configured, source.canonicalize().expect("canonical source root"));
+
+    let nested = configured.join("nested-destination");
+    assert!(matches!(
+        engine.relocate_to(&nested, &AtomicBool::new(false), |_| {}),
+        Err(super::StorageError::InvalidPath(_))
+    ));
+    assert!(!nested.exists(), "nested destination must be rejected before any directory is created");
+
+    let parent = configured.parent().expect("source parent");
+    assert!(matches!(
+        engine.relocate_to(parent, &AtomicBool::new(false), |_| {}),
+        Err(super::StorageError::InvalidPath(_))
+    ));
+}
+
+#[test]
 fn trash_is_recoverable_and_reference_checked() {
     let temp = TempDirectory::new();
     let source = temp.path().join("trash.bin");
