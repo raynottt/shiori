@@ -28,7 +28,7 @@ Core principles:
 |---|---|
 | Language | Stable Rust |
 | Edition | Rust 2024 |
-| Declared minimum Rust | 1.95 — verified by Windows x64/MSVC CI run 47025534079 |
+| Declared minimum Rust | 1.95 — verified by Windows x64/MSVC CI run 47026750777 |
 | Desktop framework | eframe |
 | UI | egui |
 | Renderer | glow, explicitly selected |
@@ -227,13 +227,14 @@ The SQLite schema created in Stage 05 includes metadata tables for stored assets
 - Its formatter audit was non-blocking and failed to be clean; this was explicitly tracked as repository hygiene debt.
 
 **Stage 05.1 technical-debt close-out evidence:**
-- Close-out CI run [47025534079](https://github.com/raynottt/shiori/actions/runs/47025534079), tested source head `ca3dd31f59ea8eecb24cb1ccea5f23af01fcce93`.
-- `Cargo.lock` generated with Cargo 1.95.0, committed and used by all locked checks.
-- `cargo fmt --all` applied across repository Rust sources; blocking `cargo fmt --all -- --check` passed.
-- Windows x64/MSVC stable Rust 1.100.1: `cargo check --all-targets --locked`, all 26 unit + 3 integration tests, and `cargo build --release --locked` passed.
-- Windows x64/MSVC Rust 1.95.0: equivalent locked check, tests and release build passed.
-- `cargo tree -e features --locked` passed. The active graph contains `glow` and `rusqlite/bundled`, with no `wgpu` or `egui-wgpu` entries.
-- The same CI logs show Cargo downloaded optional wgpu-related package archives. The audit therefore claims active feature-tree absence only, not absence from the package cache.
+- Earlier workflow run [47025534079](https://github.com/raynottt/shiori/actions/runs/47025534079) completed successfully. GitHub metadata records its push event head as `5258ca39bf62c9706f8ac2e6d59ecd4f067f7327`. The then-current workflow checked out a moving branch ref and did not record the resolved stable/MSRV checkout SHA, so this run is retained as historical workflow evidence rather than exact-commit validation for `ca3dd31`.
+- Cargo.lock was generated with Cargo 1.95.0 and committed with the repository-wide rustfmt changes in commit `ca3dd31f59ea8eecb24cb1ccea5f23af01fcce93`.
+- Latest verified PR #3 run [47026750777](https://github.com/raynottt/shiori/actions/runs/47026750777) is associated with PR head `a7afa5c9c6db5059aed5f68c770f75283ff7aff0`.
+- Windows x64/MSVC stable Rust 1.100.1: blocking `cargo fmt --all -- --check`, `git diff --check`, `cargo check --all-targets --locked`, 26 unit tests, 3 integration tests, `cargo build --release --locked`, and the active dependency-feature guard passed.
+- Windows x64/MSVC Rust 1.95.0: locked all-target check, 26 unit tests, 3 integration tests, and locked release build passed.
+- The latest stable job log records active `glow` and `rusqlite/bundled` features. Its explicit guard passed without active `wgpu` or `egui-wgpu` entries.
+- Cargo downloaded optional wgpu-related package archives during dependency resolution; downloaded/cache presence is not evidence of active feature selection.
+- PR #3 remains open and unmerged. The latest run above validates its recorded event head only; later commits require their own CI evidence.
 
 **Remaining verification limits:**
 - The desktop executable was not manually launched for GUI/visual verification.
