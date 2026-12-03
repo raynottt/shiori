@@ -239,6 +239,35 @@ impl<'connection> StorageRepository<'connection> {
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(DatabaseError::from_sqlite)
     }
 
+    pub fn list_terminal_import_jobs_with_staging(&self, limit: usize) -> Result<Vec<ImportJob>, DatabaseError> {
+        let limit = checked_limit(limit)?;
+        let mut statement = self.connection.prepare(
+            "SELECT id, state, source_path, staging_path, expected_hash, byte_size,
+                    resulting_asset_id, target_mod_id, asset_role, original_name,
+                    error_code, error_detail, created_at, updated_at
+             FROM import_jobs
+             WHERE state IN ('committed', 'cancelled', 'failed') AND staging_path IS NOT NULL
+             ORDER BY updated_at ASC, id ASC LIMIT ?1",
+        )?;
+        let rows = statement.query_map([limit], map_import_job)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(DatabaseError::from_sqlite)
+    }
+
+    /// Clears a staging reference only after the exact journal-owned file was removed.
+    pub fn clear_import_staging_path(&self, id: &str) -> Result<(), DatabaseError> {
+        let changed = self.connection.execute(
+            "UPDATE import_jobs SET staging_path = NULL, updated_at = ?1
+             WHERE id = ?2 AND state IN ('committed', 'cancelled', 'failed')",
+            (UtcTimestamp::now().map_err(|error| DatabaseError::InvalidInput(error.to_string()))?, id),
+        )?;
+        if changed == 0 {
+            return Err(DatabaseError::InvalidInput(format!(
+                "import job {id} is not terminal or does not exist"
+            )));
+        }
+        Ok(())
+    }
+
     pub fn list_import_jobs_for_asset(
         &self,
         asset_id: AssetId,

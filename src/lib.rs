@@ -4,6 +4,7 @@
 
 pub mod app;
 pub mod database;
+pub mod storage;
 pub mod theme;
 pub mod ui;
 
