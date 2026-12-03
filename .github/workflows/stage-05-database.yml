@@ -50,7 +50,7 @@ jobs:
       - name: Check out tested branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.head_ref || github.ref_name }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
 
       - name: Install stable Rust and rustfmt
@@ -116,7 +116,7 @@ jobs:
       - name: Check out tested branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.head_ref || github.ref_name }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
 
       - name: Install exact Rust 1.95.0 toolchain
