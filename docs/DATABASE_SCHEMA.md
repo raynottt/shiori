@@ -1,238 +1,136 @@
 # SHIORI Database Schema
 
-**Status:** Proposed initial schema; not implemented or migration-tested.  
-**Related:** [Architecture](ARCHITECTURE.md) · [Storage](STORAGE_DESIGN.md) · [Roadmap](ROADMAP.md)
+**Status:** Implemented reference for schema version 1  
+**Migration:** migrations/0001_initial_schema.sql  
+**Version tracking:** SQLite PRAGMA user_version only  
+**Timestamp representation:** UTC Unix milliseconds in SQLite INTEGER columns
+
+The migration is the executable authority. It is embedded at compile time using include_str!, and runtime startup does not search the current working directory for SQL.
 
 ## 1. Invariants
 
-SQLite is authoritative for catalog metadata and relationships. Physical mod files remain ordinary files outside the database; never store large assets as BLOBs.
+- SQLite stores catalogue metadata and relationships; physical asset bytes remain ordinary files.
+- Every collection and mod belongs to exactly one game.
+- A mod may belong to multiple collections of its own game only.
+- Collection deletion removes membership links, not mods.
+- Mod deletion removes catalogue/link records but does not delete stored asset rows or files.
+- Stored asset deletion is restricted while referenced by a mod or import job.
+- Game deletion is restricted while collections or mods remain.
+- Every opened connection enables and verifies foreign keys.
+- Every migration and multi-row repository workflow is transactional.
+- Repositories never inspect a file path or check file existence.
 
-- Each collection belongs to exactly one game.
-- Each mod belongs to exactly one game.
-- A mod may belong to multiple collections of that same game.
-- A stored asset is one physical content object and may be referenced by multiple mods.
-- Collection membership does not own an asset.
-- Removing a mod or collection never implicitly deletes a physical file.
-- Foreign keys are enabled on every connection.
-- Multi-row state changes use transactions.
+## 2. Versioned migrations
 
-## 2. Identifier strategy
+The only version tracker is PRAGMA user_version. Version 1 is the initial catalogue schema. The registry is compile-time embedded and checked for strictly contiguous versions starting at 1.
 
-Use SQLite INTEGER PRIMARY KEY identifiers, wrapped in distinct Rust newtypes such as GameId(i64), CollectionId(i64), ModId(i64) and AssetId(i64). Integer keys keep joins and indexes compact and are appropriate for a single-user local database. BLAKE3 content hashes, not database IDs, provide stable physical asset identity.
+Each missing migration runs in a BEGIN IMMEDIATE transaction. Its DDL and user_version update commit atomically. A failed statement rolls back the partial migration. Repeated initialization is idempotent. A database version newer than the application supports is rejected without destructive changes. Released migration files are immutable; future schema changes must use a new numbered file.
 
-UUID/ULID keys are deferred unless cross-database synchronization, portable catalog merging or externally addressable records become real requirements.
+## 3. Tables
 
-## 3. Proposed initial schema
+All tables use SQLite STRICT typing. Catalogue primary keys are INTEGER PRIMARY KEY.
 
-This is a design specification, not an executed migration. Validate against the SQLite version selected for the application. STRICT tables may be used if supported by the bundled SQLite version.
+| Table | Purpose | Important constraints |
+|---|---|---|
+| games | Independent game roots | Non-empty name; unique non-empty slug; created/updated timestamps |
+| collections | Collections owned by a game | Game FK with RESTRICT; unique game/name and game/id |
+| mods | Mod catalogue metadata | Game FK with RESTRICT; unique game/id for composite membership FK |
+| collection_mods | Ordered collection-to-mod junction | PK collection/mod; two composite game-aware foreign keys; added timestamp |
+| stored_assets | Metadata for content-addressed ordinary files | blake3 only; 32-byte hash; non-negative size; unique hash identity and relative path; constrained state |
+| mod_assets | Many-to-many mod/asset relation | Mod deletion cascades link; asset deletion restricted; role and original filename |
+| tags | Display and normalized tag names | Unique non-empty normalized value |
+| mod_tags | Mod/tag junction | Composite PK prevents duplicate association |
+| metadata_records | External metadata provenance | Mod FK; provider required; optional external ID and JSON; one logical identity per mod/provider/external ID |
+| settings | Independent key/value settings | Stable primary key; value limited to 64 KiB |
+| import_jobs | Future import journal | Unique text operation ID; constrained state; optional 32-byte expected hash, size and result-asset FK |
 
-Timestamps are UTC Unix milliseconds stored as INTEGER values.
+No file contents are stored as BLOBs. The only BLOB values are fixed-size hash bytes.
 
-### 3.1 Games and collections
+## 4. Same-game membership is a SQLite invariant
 
-```sql
-CREATE TABLE games (
-    id INTEGER PRIMARY KEY,
-    name TEXT NOT NULL,
-    slug TEXT NOT NULL UNIQUE,
-    description TEXT,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-);
+Both collections and mods expose UNIQUE(game_id, id). The junction repeats game_id and references both parent composite keys:
 
-CREATE TABLE collections (
-    id INTEGER PRIMARY KEY,
-    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE RESTRICT,
-    name TEXT NOT NULL,
-    description TEXT,
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    UNIQUE (game_id, id),
-    UNIQUE (game_id, name)
-);
-```
+~~~sql
+FOREIGN KEY (game_id, collection_id)
+    REFERENCES collections(game_id, id) ON DELETE CASCADE,
+FOREIGN KEY (game_id, mod_id)
+    REFERENCES mods(game_id, id) ON DELETE CASCADE
+~~~
 
-The composite unique key permits a composite foreign key from collection membership and enforces same-game membership in SQLite.
+Consequently, a collection and mod from different games cannot be linked, even if repository-side checks are bypassed. Duplicate membership is prevented by the junction primary key.
 
-### 3.2 Mods and membership
+## 5. Asset and import state constraints
 
-```sql
-CREATE TABLE mods (
-    id INTEGER PRIMARY KEY,
-    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE RESTRICT,
-    name TEXT NOT NULL,
-    description TEXT,
-    source_url TEXT,
-    source_name TEXT,
-    version TEXT,
-    author TEXT,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    UNIQUE (game_id, id)
-);
+Stored asset states are staging, available, missing, quarantined, and pending_delete. The only permitted hash algorithm is blake3 and its hash must contain exactly 32 bytes. Supported mod/asset roles are archive, patch, documentation, preview, and other.
 
-CREATE TABLE collection_mods (
-    game_id INTEGER NOT NULL,
-    collection_id INTEGER NOT NULL,
-    mod_id INTEGER NOT NULL,
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    added_at INTEGER NOT NULL,
-    PRIMARY KEY (collection_id, mod_id),
-    FOREIGN KEY (game_id, collection_id)
-        REFERENCES collections(game_id, id) ON DELETE CASCADE,
-    FOREIGN KEY (game_id, mod_id)
-        REFERENCES mods(game_id, id) ON DELETE CASCADE
-);
-```
+Import job states are queued, copying, hashed, staged, finalizing, committed, cancelled, failed, and needs_recovery. These values prepare the schema for the import protocol; no import transitions, staging, hashing or file work are implemented in Stage 05.
 
-The repeated game_id in the junction row is intentional integrity data. Deleting a collection removes its membership rows, not mods. Deleting a mod removes memberships, not stored files.
+Provider provenance payloads are limited to 1 MiB. Provider passwords, tokens, API secrets and other credentials must never be stored there.
 
-### 3.3 Stored assets and associations
+## 6. Index inventory
 
-```sql
-CREATE TABLE stored_assets (
-    id INTEGER PRIMARY KEY,
-    hash_algorithm TEXT NOT NULL CHECK (hash_algorithm = 'blake3'),
-    content_hash BLOB NOT NULL CHECK (length(content_hash) = 32),
-    byte_size INTEGER NOT NULL CHECK (byte_size >= 0),
-    relative_path TEXT NOT NULL UNIQUE,
-    state TEXT NOT NULL CHECK (
-        state IN ('staging', 'available', 'missing', 'quarantined', 'pending_delete')
-    ),
-    created_at INTEGER NOT NULL,
-    verified_at INTEGER,
-    UNIQUE (hash_algorithm, content_hash)
-);
+1. idx_collections_game_sort (game_id, sort_order, id)
+2. idx_mods_game_name (game_id, name COLLATE NOCASE, id)
+3. idx_collection_mods_mod (mod_id, collection_id)
+4. idx_collection_mods_game_collection (game_id, collection_id)
+5. idx_collection_mods_game_mod (game_id, mod_id)
+6. idx_collection_mods_collection_sort (collection_id, sort_order, mod_id)
+7. idx_mod_assets_asset (asset_id, mod_id)
+8. idx_mod_tags_tag (tag_id, mod_id)
+9. idx_metadata_records_identity (mod_id, provider, ifnull(external_id, '')) — unique, including NULL external IDs
+10. idx_import_jobs_state_updated (state, updated_at, id)
+11. idx_import_jobs_result_asset (resulting_asset_id)
 
-CREATE TABLE mod_assets (
-    mod_id INTEGER NOT NULL REFERENCES mods(id) ON DELETE CASCADE,
-    asset_id INTEGER NOT NULL REFERENCES stored_assets(id) ON DELETE RESTRICT,
-    role TEXT NOT NULL DEFAULT 'archive',
-    original_name TEXT NOT NULL,
-    added_at INTEGER NOT NULL,
-    PRIMARY KEY (mod_id, asset_id, role)
-);
-```
+Primary keys and declared unique constraints provide the remaining indexes. There is no FTS table or speculative search index.
 
-A relative path is generated by storage code and validated to remain under the configured root. Original filenames are display metadata, not canonical object names. RESTRICT prevents removing an asset row while a mod references it. Only explicit garbage collection may remove unreferenced asset rows/files after filesystem checks.
+## 7. IDs and timestamps
 
-One mod may have several files; one file may be linked to several mods. Role values should initially be controlled strings such as archive, patch, preview or documentation.
+GameId, CollectionId, ModId, AssetId and TagId are distinct Rust newtypes wrapping positive i64 values. They have explicit conversions to/from SQLite integer values. Invalid non-positive IDs are rejected.
 
-### 3.4 Tags
+UtcTimestamp is UTC Unix milliseconds since 1970-01-01. Conversion from SystemTime checks the epoch and integer range; conversion back uses checked arithmetic and reports out-of-range values.
 
-```sql
-CREATE TABLE tags (
-    id INTEGER PRIMARY KEY,
-    name TEXT NOT NULL,
-    normalized TEXT NOT NULL UNIQUE,
-    created_at INTEGER NOT NULL
-);
+Import operation identifiers remain text identifiers.
 
-CREATE TABLE mod_tags (
-    mod_id INTEGER NOT NULL REFERENCES mods(id) ON DELETE CASCADE,
-    tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
-    PRIMARY KEY (mod_id, tag_id)
-);
-```
+## 8. Tag normalization policy
 
-Normalize tag names consistently in application code with a documented Unicode normalization and case-folding policy. Preserve a user-friendly display spelling.
+Tag names are normalized deterministically:
 
-### 3.5 External metadata provenance
+1. Reject blank input and names longer than 512 UTF-8 bytes.
+2. Trim Unicode whitespace for the display spelling.
+3. Apply Unicode NFKC compatibility normalization.
+4. Apply Unicode lowercase conversion.
+5. Apply NFKC again.
+6. Collapse internal Unicode whitespace runs to one ASCII space.
 
-```sql
-CREATE TABLE metadata_records (
-    id INTEGER PRIMARY KEY,
-    mod_id INTEGER NOT NULL REFERENCES mods(id) ON DELETE CASCADE,
-    provider TEXT NOT NULL,
-    external_id TEXT,
-    retrieved_at INTEGER NOT NULL,
-    payload_json TEXT,
-    UNIQUE (mod_id, provider, external_id)
-);
-```
+Display spelling is stored independently from the normalized key. The first inserted display spelling is preserved; subsequent equivalent spellings do not silently replace it. This is Unicode lowercase conversion, not full Unicode case folding (for example, ß is not expanded to ss). The implementation uses unicode-normalization 0.1.26.
 
-This optional table records provider provenance. Provider refresh must not overwrite manually curated fields by default. Bound payload size and do not store credentials here.
+## 9. Connection configuration
 
-### 3.6 Settings and import journal
+| Setting | File-backed | In-memory | Purpose |
+|---|---|---|---|
+| foreign_keys | ON | ON | Relationship enforcement |
+| journal_mode | WAL | MEMORY | WAL for file concurrency; MEMORY for SQLite in-memory databases |
+| synchronous | FULL (2) | FULL (2) | Conservative commit durability |
+| busy_timeout | 3000 ms | 3000 ms | Bounded contention wait |
+| wal_autocheckpoint | 1000 pages | 1000 pages | Automatic WAL checkpoint threshold; inert for MEMORY |
 
-```sql
-CREATE TABLE settings (
-    key TEXT PRIMARY KEY,
-    value_json TEXT NOT NULL,
-    updated_at INTEGER NOT NULL
-);
+The connection reads back and verifies effective settings and reports sqlite_version() through ConnectionDiagnostics. WAL is not a backup mechanism; checkpoint/shutdown and backup policy remain application responsibilities.
 
-CREATE TABLE import_jobs (
-    id TEXT PRIMARY KEY,
-    state TEXT NOT NULL CHECK (
-        state IN ('queued', 'copying', 'hashed', 'staged', 'finalizing',
-                  'committed', 'cancelled', 'failed', 'needs_recovery')
-    ),
-    source_path TEXT NOT NULL,
-    staging_path TEXT,
-    expected_hash BLOB,
-    byte_size INTEGER,
-    resulting_asset_id INTEGER REFERENCES stored_assets(id) ON DELETE RESTRICT,
-    error_code TEXT,
-    error_detail TEXT,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-);
-```
+Database owns one Connection. It is not globally shared, pooled or wrapped in a mutex. Database::open configures but does not migrate automatically; callers must explicitly call migrate() before repository access.
 
-Import job IDs are operation identifiers, not core entity IDs. Persist only information needed for recovery and diagnosis.
+## 10. Repository boundary and deletion
 
-## 4. Indexes
+- GameRepository: insert, get, bounded deterministic summaries, update, delete.
+- CollectionRepository: insert, get, bounded per-game ordered summaries, update, delete.
+- ModRepository: insert, get, bounded per-game summaries, update, delete.
+- CollectionMembershipRepository: transactional add, remove, contains, bounded ordered listing.
+- TagRepository: create-or-get, normalized lookup, transactional attach, remove link, bounded list.
+- SettingsRepository: keyed read, keyed upsert, explicit remove.
 
-```sql
-CREATE INDEX idx_collections_game_sort
-    ON collections(game_id, sort_order, id);
-CREATE INDEX idx_mods_game_name
-    ON mods(game_id, name COLLATE NOCASE, id);
-CREATE INDEX idx_collection_mods_mod
-    ON collection_mods(mod_id, collection_id);
-CREATE INDEX idx_mod_assets_asset
-    ON mod_assets(asset_id, mod_id);
-CREATE INDEX idx_mod_tags_tag
-    ON mod_tags(tag_id, mod_id);
-CREATE INDEX idx_metadata_mod_provider
-    ON metadata_records(mod_id, provider);
-```
+List limits are explicitly required and range from 1 through 200. SQL values are parameters; queries project explicit columns. The raw connection is not exposed publicly.
 
-Primary/unique keys already index membership by collection, asset hashes, normalized tags and setting keys. Add further indexes only after checking EXPLAIN QUERY PLAN against realistic fixtures.
+Collection deletion cascades membership links only. Mod deletion cascades memberships, tags, provenance and mod/asset links but preserves stored_assets. Asset deletion is restricted while referenced. Game deletion is restricted while children remain. Nothing here scans, checks, moves or deletes physical files.
 
-## 5. Connection configuration
+## 11. Current limits
 
-Enable PRAGMA foreign_keys = ON on every connection. Evaluate WAL mode: it permits readers alongside a writer but does not provide multiple concurrent writers. Choose a documented synchronous durability setting; do not weaken durability just to improve benchmark results. Configure a bounded busy_timeout and monitor WAL growth/checkpoint behavior.
-
-Initially one database worker owns one SQLite connection and serializes requests. Add a separate read connection only if profiling shows serialized reads harm responsiveness. WAL is not a backup strategy.
-
-## 6. Deletion policy
-
-- Delete collection: cascade membership rows; preserve mods, assets and files.
-- Delete mod: cascade memberships, tags and provider records; preserve asset rows/files.
-- Delete tag: cascade mod links; tag cleanup may be explicit or remove unused tags.
-- Delete asset row: only after all mod references are gone and file deletion protocol completed.
-- Delete game: RESTRICT while collections/mods exist; require explicit application-level workflow.
-- Delete file: require explicit intent, zero live references, verified path and recoverable trash state.
-
-## 7. Migration strategy
-
-Use ordered, immutable SQL migrations with monotonically increasing versions. Record applied versions consistently through PRAGMA user_version or a dedicated table.
-
-Each migration validates preconditions, runs transactionally where supported, updates the version only after success, and rolls back on failure. Test every upgrade from the previous schema fixture. Back up before table rebuilds or potentially destructive transformations. Never edit an already-released migration; add a new one.
-
-## 8. UI query discipline
-
-Never query SQLite during per-frame rendering. Request compact summary pages when navigation, filters, sort or search changes. Fetch description, metadata, tags and asset links when a mod is selected. Use stable ordering and keyset pagination; avoid unbounded SELECT *.
-
-## 9. Unresolved details
-
-- Confirm SQLite runtime version before choosing STRICT tables and binding features.
-- Define metadata payload size/retention when a provider is selected.
-- Keep asset states consistent with the import state machine in STORAGE_DESIGN.md.
-- Implement and test backup/restore before claiming production-grade data protection.
-- Portable database-plus-assets mode remains a product decision.
-
-No schema has been executed or migration-tested in this documentation task.
+Schema version 1 is the only production migration. Multi-version upgrade behavior is covered using synthetic test migrations. No backup/restore, asset lifecycle, import orchestration, provider retrieval, advanced search, application use cases or UI data flow is included. The Rust tests and bundled SQLite runtime must still be verified under the project toolchain; see DATABASE_IMPLEMENTATION_REPORT.md.

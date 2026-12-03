@@ -7,8 +7,14 @@ publish = false
 description = "A local-first desktop archive for game modifications"
 
 [dependencies]
-eframe = {
-    version = "=0.37.0",
-    default-features = false,
-    features = ["default_fonts", "glow", "x11"],
-}
+unicode-normalization = "=0.1.26"
+
+[dependencies.eframe]
+version = "=0.37.0"
+default-features = false
+features = ["default_fonts", "glow", "x11"]
+
+[dependencies.rusqlite]
+version = "=0.43.0"
+default-features = false
+features = ["bundled"]
