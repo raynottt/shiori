@@ -780,6 +780,61 @@ fn existing_corrupt_canonical_object_is_never_overwritten_by_import() {
 }
 
 #[test]
+fn externally_moved_root_requires_explicit_verified_rebinding() {
+    let temp = TempDirectory::new();
+    let database_path = temp.path().join("external-move.sqlite");
+    let source = temp.path().join("external-move-source.bin");
+    fs::write(&source, b"restorable asset bytes").expect("write source");
+
+    let database = Database::open(&database_path).expect("open database");
+    let mut engine = StorageEngine::open(database).expect("open engine");
+    let old_root = engine.configure_root(&temp.path().join("original-root")).expect("configure root");
+    let imported = import(&mut engine, &source);
+    drop(engine);
+
+    let moved_root = temp.path().join("moved-outside-the-app");
+    fs::rename(&old_root, &moved_root).expect("simulate external directory move");
+
+    let database = Database::open(&database_path).expect("reopen database");
+    let mut unavailable = StorageEngine::open(database).expect("load unavailable root state");
+    assert!(unavailable.configured_root().is_none());
+    assert_eq!(unavailable.unavailable_root(), Some(old_root.as_path()));
+
+    let rebound = unavailable.restore_unavailable_root(&moved_root).expect("explicitly verify and restore moved root");
+    assert_eq!(unavailable.configured_root(), Some(rebound.as_path()));
+    assert!(unavailable.unavailable_root().is_none());
+    assert!(matches!(
+        unavailable.verify_asset(imported.asset.id, &AtomicBool::new(false)).expect("verify rebound asset"),
+        VerificationResult::Valid { .. }
+    ));
+}
+
+#[test]
+fn externally_moved_root_rebind_rejects_a_partial_object_set() {
+    let temp = TempDirectory::new();
+    let database_path = temp.path().join("partial-rebind.sqlite");
+    let source = temp.path().join("partial-rebind-source.bin");
+    fs::write(&source, b"asset expected in replacement root").expect("write source");
+
+    let database = Database::open(&database_path).expect("open database");
+    let mut engine = StorageEngine::open(database).expect("open engine");
+    let old_root = engine.configure_root(&temp.path().join("partial-original-root")).expect("configure root");
+    let imported = import(&mut engine, &source);
+    let relative = imported.asset.relative_path.clone();
+    drop(engine);
+
+    let moved_root = temp.path().join("partial-moved-root");
+    fs::rename(&old_root, &moved_root).expect("move storage root");
+    fs::remove_file(moved_root.join(relative)).expect("remove one required object");
+
+    let database = Database::open(&database_path).expect("reopen database");
+    let mut unavailable = StorageEngine::open(database).expect("open unavailable storage engine");
+    assert!(unavailable.restore_unavailable_root(&moved_root).is_err());
+    assert!(unavailable.configured_root().is_none());
+    assert_eq!(unavailable.unavailable_root(), Some(old_root.as_path()));
+}
+
+#[test]
 fn recovery_preserves_unknown_files_in_managed_directories() {
     let temp = TempDirectory::new();
     let mut engine = engine_at(&temp);

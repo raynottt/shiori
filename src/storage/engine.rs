@@ -159,10 +159,6 @@ impl StorageEngine {
             StorageError::UnsupportedPathEncoding(expected_root.clone())
         })?);
         let target = StorageRoot::open_existing(destination)?;
-        if target.canonical_path() == expected_root {
-            // A volume or directory that disappeared and returned at its original path.
-        }
-
         let mut after = None;
         loop {
             let assets = self.database.storage().list_assets_after(after, 200)?;
