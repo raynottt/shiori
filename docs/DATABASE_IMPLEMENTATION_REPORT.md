@@ -113,26 +113,20 @@ Tag creation plus attachment is transactional. An association failure rolls back
 
 DatabaseError distinguishes connection/open, connection configuration, migration failure, unsupported schema version, invalid migration registry, constraint violations (foreign key, unique, primary key, check, not-null), busy/locked timeout, corruption/not-a-database, not-found, invalid input and unexpected SQLite errors. rusqlite errors are retained as sources. Production database paths do not use unwrap() or expect().
 
-## 10. Test coverage added
+## 10. Test coverage and execution result
 
-Twenty Rust test cases are authored across ID/timestamp tests, migration tests, tag-normalization tests, database-backed tests and the public-API integration suite:
+The latest Windows x64 / MSVC GitHub Actions run executed the current database test suite:
 
-- Fresh schema, repeated migration and schema version.
-- Failure rollback, preservation across valid upgrade and rejection of a future schema version.
-- Connection PRAGMA verification, file reopen and settings persistence.
-- Busy-timeout classification.
-- CRUD, explicit missing reads, deterministic ordering and bounded list behavior.
-- Missing-parent foreign keys, cross-game membership and duplicate membership.
-- Unique slugs and collection names, collection deletion and restricted game deletion.
-- 32-byte asset hash, duplicate hash, invalid asset/import states, asset deletion restriction and preservation after mod deletion.
-- Tag normalization, stable display spelling, duplicate association and tag-attach rollback.
-- Settings upsert, size limit and explicit deletion.
+- Unit tests: **26 passed, 0 failed**.
+- Integration tests: **3 passed, 0 failed**.
+- Total: **29 passed, 0 failed**.
 
-These are source tests, not executed test results.
+Coverage includes migration initialization/idempotence/rollback, future-schema rejection, connection PRAGMAs, busy-timeout classification, repository CRUD and ordering, missing-parent and same-game foreign keys, uniqueness and deletion restrictions, asset metadata integrity, tag normalization, settings persistence, and missing-record/query-limit behavior.
 
 ## 11. Files changed
 
 Created:
+- .github/workflows/stage-05-database.yml
 - migrations/0001_initial_schema.sql
 - src/database/mod.rs
 - src/database/connection.rs
@@ -148,49 +142,59 @@ Created:
 Modified:
 - Cargo.toml
 - src/lib.rs
+- src/theme/egui.rs — compatibility fix for the egui 0.37 theme API; theme IDs and theme definitions remain unchanged
 - docs/DATABASE_SCHEMA.md
 - docs/DEPENDENCY_AUDIT.md
 
 Not changed:
 - docs/ROADMAP.md
-- Existing app/UI and theme definitions/tokens
-- Cargo.lock (not generated because Cargo was unavailable)
+- Cargo.lock — still absent from the published branch; Cargo generated its resolution only inside the CI runner
 
 ## 12. Scope limits
 
-No storage root management, file import/copy/move/delete, BLAKE3 hashing, deduplication, recovery scanner, physical verification, provider network retrieval, URL import, app workflows, main UI, or performance profiling was implemented. No theme identifiers or renderer configuration was changed.
+No storage root management, file import/copy/move/delete, BLAKE3 hashing, deduplication, recovery scanner, physical verification, provider network retrieval, URL import, app workflows, main UI, or performance profiling was implemented. No theme identifiers, theme definitions, or rendering backend selection were changed. The existing egui theme adapter was updated to the egui 0.37 theme-specific style API so the project compiles against its pinned UI dependency.
 
 ## 13. Exact validation
 
-Environment inspection found cargo, rustc, rustup, rustfmt and sqlite3 CLI unavailable. No local repository checkout was available.
+Validated on GitHub Actions run [47015744874](https://github.com/raynottt/shiori/actions/runs/47015744874), Windows x64 / MSVC, using stable Rust **1.100.1**. The run completed successfully for commit `34bf6a956822f6c63c41b9116cb9c614e0575aee`.
 
-The requested Cargo commands could not run:
-- cargo fmt --all -- --check — unavailable (command not found).
-- cargo check — unavailable (command not found).
-- cargo test — unavailable (command not found).
-- cargo build --release — unavailable (command not found).
-- cargo tree -e features — unavailable (command not found).
+| Check | Result |
+|---|---|
+| `cargo check --all-targets` | PASS |
+| Unit tests | PASS — 26/26 |
+| Integration tests | PASS — 3/3 |
+| `cargo build --release` | PASS |
+| `cargo tree -e features` | PASS |
+| Guard against `wgpu` / `egui-wgpu` in the resolved feature graph | PASS |
 
-No Rust compile, Rust test, release binary, Cargo.lock, feature graph, Windows MSVC build or GUI result is claimed.
+The feature graph confirms `eframe` with the `glow` backend and bundled `rusqlite 0.43.0` / `libsqlite3-sys 0.40.0`; the workflow explicitly fails if `wgpu` or `egui-wgpu` appears.
 
-The SQL migration was executed independently using Python's standard-library sqlite3 module, which reported host SQLite 3.46.1. It created 11 tables and 11 indexes; foreign_keys read back as 1; a transaction simulation wrote user_version 1; an intentionally invalid follow-up statement rolled back. Schema probes rejected cross-game membership, duplicate links, short hashes, duplicate hash identity, invalid asset/import states, duplicate optional provenance identity and deletion of referenced assets. It also verified deleting a mod preserves asset metadata and deleting a collection preserves mods.
+**Formatting is not clean.** `cargo fmt --all -- --check` printed formatting diffs in the new database files as well as existing application code. The workflow marks this audit non-blocking so compile/tests can run; its green step status must not be interpreted as a clean rustfmt check.
 
-Observed host validation:
-- PYTHON_SQLITE_TRANSACTION_SIMULATION=PASS
-- SCHEMA_SQL_AND_RELATIONAL_CONSTRAINTS=PASS
-- Tables=11; indexes=11; foreign_keys=1; user_version=1
-- Host runtime=SQLite 3.46.1
+**Cargo.lock is still missing from the branch.** Cargo resolved dependencies in the GitHub Actions workspace, but the workflow did not commit the generated lockfile. Therefore dependency resolution is validated for this run, but the repository does not yet have a committed lockfile.
 
-This does not run the Rust migration runner or prove rusqlite/bundled SQLite 3.54.1 behavior. The 20 Rust tests remain unexecuted.
+The workflow used stable Rust 1.100.1, not the declared Rust 1.95 minimum; an explicit Rust 1.95 compatibility run remains outstanding. The release binary was built but not launched as a GUI application. No runtime GUI, installer, or performance result is claimed.
 
-## 14. Limitations and next actions
+The independent SQL smoke test previously executed the migration with host Python SQLite 3.46.1. The current Cargo tests additionally exercise the Rust migration/repository code against the bundled SQLite build. The report does not claim a measured SQLite runtime version beyond the diagnostics exposed by the application.
 
-The source implementation still requires compilation and tests under Rust 1.95. Generate and review Cargo.lock, inspect cargo tree -e features, run the full test suite, and verify the bundled SQLite runtime on Windows 10/11 x64 MSVC. Backup/restore, explicit WAL shutdown policy and release profiling remain later work.
+## 14. Remaining actions
+
+1. Generate and commit a real `Cargo.lock` from Cargo's actual dependency resolution, then rerun validation with `--locked`.
+2. Apply rustfmt to the changed Rust files and add a dedicated changed-files formatting check without reformatting unrelated baseline files.
+3. Run a separate Windows x64 build/test job on Rust 1.95 to verify the declared minimum toolchain.
+4. Perform GUI launch/runtime diagnostics and performance measurements at the stages that require them.
 
 ## 15. Roadmap confirmation
 
-The implementation is limited to Stage 05 — SQLite Data Layer. docs/ROADMAP.md was not edited. The next approved stage is Stage 06 — Local Storage Engine, only after Stage 05 source review and Rust build/test validation.
+The implementation is limited to Stage 05 — SQLite Data Layer. `docs/ROADMAP.md` was not edited. Stage 06 — Local Storage Engine remains unimplemented and should not begin until Stage 05 review and its remaining repository hygiene items are complete.
 
 ## 16. Git publication
 
-The work is on stage-05-sqlite-data-layer from the audited main commit. The branch commit identifier is provided in the task handoff; the default main branch is not changed.
+The implementation is published on `stage-05-sqlite-data-layer`, based on `main` commit `4a500bb46bab3da68f2685719f5e8c39592cdf51`. The validated code head is `34bf6a956822f6c63c41b9116cb9c614e0575aee`; the branch is separate from `main`.
+
+At the time of this report update:
+- `main` remains unchanged.
+- No Stage 05 changes have been merged into `main`.
+- The pre-existing Draft PR #1 points to the older `feat/sqlite-data-layer` branch, not this validated branch.
+- `Cargo.lock` remains absent and is explicitly tracked as outstanding.
+
