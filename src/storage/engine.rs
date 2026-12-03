@@ -939,6 +939,15 @@ impl StorageEngine {
                 "finish or recover active imports before relocation".to_owned(),
             ));
         }
+        let candidate = canonicalize_future_path(destination)?;
+        if candidate == source.canonical_path()
+            || candidate.starts_with(source.canonical_path())
+            || source.canonical_path().starts_with(&candidate)
+        {
+            return Err(StorageError::InvalidPath(
+                "relocation source and destination must be disjoint directories; nested storage roots are not supported".to_owned(),
+            ));
+        }
         let target = StorageRoot::create(destination)?;
         if source.canonical_path() == target.canonical_path() {
             return Err(StorageError::InvalidPath(
@@ -1412,6 +1421,43 @@ impl StorageEngine {
             return Err(StorageError::StorageUnavailable(path.clone()));
         }
         Err(StorageError::StorageNotConfigured)
+    }
+}
+
+fn canonicalize_future_path(path: &Path) -> Result<PathBuf, StorageError> {
+    super::paths::validate_user_root_path(path)?;
+    if fs::symlink_metadata(path).is_ok() {
+        return fs::canonicalize(path)
+            .map_err(|source| StorageError::io("canonicalize relocation destination", path, source));
+    }
+
+    let mut ancestor = path.to_path_buf();
+    let mut suffix = Vec::new();
+    loop {
+        match fs::symlink_metadata(&ancestor) {
+            Ok(metadata) => {
+                if metadata.file_type().is_symlink() || is_reparse_point(&metadata) || !metadata.is_dir() {
+                    return Err(StorageError::UnsafePath(ancestor));
+                }
+                let mut resolved = fs::canonicalize(&ancestor)
+                    .map_err(|source| StorageError::io("canonicalize relocation parent", &ancestor, source))?;
+                for component in suffix.iter().rev() {
+                    resolved.push(component);
+                }
+                return Ok(resolved);
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let name = ancestor.file_name().ok_or_else(|| {
+                    StorageError::InvalidPath("relocation destination has no existing parent".to_owned())
+                })?;
+                suffix.push(name.to_os_string());
+                let parent = ancestor.parent().ok_or_else(|| {
+                    StorageError::InvalidPath("relocation destination has no existing parent".to_owned())
+                })?;
+                ancestor = parent.to_path_buf();
+            }
+            Err(source) => return Err(StorageError::io("inspect relocation destination parent", &ancestor, source)),
+        }
     }
 }
 
