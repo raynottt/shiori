@@ -202,17 +202,27 @@ impl StorageEngine {
 
     #[cfg(test)]
     pub(super) fn database_for_tests_asset_count(&self) -> usize {
-        self.database.storage().list_assets_after(None, 200).expect("list test assets").len()
+        self.database
+            .storage()
+            .list_assets_after(None, 200)
+            .expect("list test assets")
+            .len()
     }
 
     #[cfg(test)]
     pub(super) fn database_for_tests_asset(&self, asset_id: AssetId) -> Option<StoredAsset> {
-        self.database.storage().get_asset(asset_id).expect("read test asset")
+        self.database
+            .storage()
+            .get_asset(asset_id)
+            .expect("read test asset")
     }
 
     #[cfg(test)]
     pub(super) fn database_for_tests_asset_by_hash(&self, hash: &[u8; 32]) -> Option<StoredAsset> {
-        self.database.storage().find_asset_by_hash(hash).expect("find test asset by hash")
+        self.database
+            .storage()
+            .find_asset_by_hash(hash)
+            .expect("find test asset by hash")
     }
 
     #[cfg(test)]

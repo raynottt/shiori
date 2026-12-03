@@ -261,14 +261,22 @@ fn identical_content_reuses_one_object_and_tracks_multiple_mod_references() {
         .expect("remove first mod relationship");
     drop(database);
 
-    let engine = StorageEngine::open(Database::open(&database_path).expect("reopen after one reference"))
-        .expect("reopen storage engine after one mod deletion");
+    let engine =
+        StorageEngine::open(Database::open(&database_path).expect("reopen after one reference"))
+            .expect("reopen storage engine after one mod deletion");
     assert_eq!(engine.database_for_tests_reference_count(first.asset.id), 1);
-    let shared_object = engine.configured_root().expect("active root").join(&first.asset.relative_path);
-    assert!(shared_object.is_file(), "one remaining mod reference must preserve shared bytes");
+    let shared_object = engine
+        .configured_root()
+        .expect("active root")
+        .join(&first.asset.relative_path);
+    assert!(
+        shared_object.is_file(),
+        "one remaining mod reference must preserve shared bytes"
+    );
     drop(engine);
 
-    let database = Database::open(&database_path).expect("reopen database to remove final reference");
+    let database =
+        Database::open(&database_path).expect("reopen database to remove final reference");
     database
         .mods()
         .delete(mod_b.id)
@@ -477,7 +485,6 @@ fn storage_worker_executes_filesystem_work_off_the_calling_thread() {
     worker.shutdown();
 }
 
-
 #[test]
 fn concurrent_identical_imports_create_one_asset_and_one_physical_object() {
     let temp = TempDirectory::new();
@@ -490,9 +497,12 @@ fn concurrent_identical_imports_create_one_asset_and_one_physical_object() {
     let database = Database::open(&database_path).expect("open concurrent database");
     database.migrate().expect("migrate concurrent database");
     drop(database);
-    let mut initial = StorageEngine::open(Database::open(&database_path).expect("open initial engine"))
-        .expect("initialize storage engine");
-    let root = initial.configure_root(&temp.path().join("concurrent-store")).expect("configure root");
+    let mut initial =
+        StorageEngine::open(Database::open(&database_path).expect("open initial engine"))
+            .expect("initialize storage engine");
+    let root = initial
+        .configure_root(&temp.path().join("concurrent-store"))
+        .expect("configure root");
     drop(initial);
 
     let barrier = Arc::new(Barrier::new(2));
@@ -510,20 +520,42 @@ fn concurrent_identical_imports_create_one_asset_and_one_physical_object() {
 
     let first = spawn_import(source_a);
     let second = spawn_import(source_b);
-    let first = first.join().expect("first import thread did not panic").expect("first concurrent import");
-    let second = second.join().expect("second import thread did not panic").expect("second concurrent import");
+    let first = first
+        .join()
+        .expect("first import thread did not panic")
+        .expect("first concurrent import");
+    let second = second
+        .join()
+        .expect("second import thread did not panic")
+        .expect("second concurrent import");
 
     assert_eq!(first.asset.id, second.asset.id);
     assert_eq!(first.asset.content_hash, expected_hash);
     assert_ne!(first.reused_existing_object, second.reused_existing_object);
 
     let database = Database::open(&database_path).expect("reopen concurrent database");
-    let assets = database.storage().list_assets_after(None, 200).expect("list deduplicated assets");
-    assert_eq!(assets.len(), 1, "unique hash identity must serialize concurrent imports");
-    assert_eq!(database.storage().asset_reference_count(first.asset.id).expect("read references"), 0);
+    let assets = database
+        .storage()
+        .list_assets_after(None, 200)
+        .expect("list deduplicated assets");
+    assert_eq!(
+        assets.len(),
+        1,
+        "unique hash identity must serialize concurrent imports"
+    );
+    assert_eq!(
+        database
+            .storage()
+            .asset_reference_count(first.asset.id)
+            .expect("read references"),
+        0
+    );
     let object = root.join(&assets[0].relative_path);
     assert!(object.is_file());
-    assert_eq!(fs::metadata(object).expect("object metadata").len(), 3 * 1024 * 1024 + 17);
+    assert_eq!(
+        fs::metadata(object).expect("object metadata").len(),
+        3 * 1024 * 1024 + 17
+    );
 }
 
 #[test]
@@ -532,17 +564,25 @@ fn cancellation_during_streaming_import_removes_only_its_staging_file() {
     let source = temp.path().join("cancel-large.bin");
     let expected_hash = write_large_file(&source, 14 * 1024 * 1024 + 9, 0x31);
     let mut engine = engine_at(&temp);
-    let root = engine.configured_root().expect("configured root").to_path_buf();
+    let root = engine
+        .configured_root()
+        .expect("configured root")
+        .to_path_buf();
     let cancellation = AtomicBool::new(false);
     let original = fs::metadata(&source).expect("source metadata").len();
 
     let result = engine.import_file(&source, None, &cancellation, |progress| {
-        if progress.phase == super::ImportPhase::Copying && progress.bytes_processed >= 4 * 1024 * 1024 {
+        if progress.phase == super::ImportPhase::Copying
+            && progress.bytes_processed >= 4 * 1024 * 1024
+        {
             cancellation.store(true, Ordering::Release);
         }
     });
     assert!(matches!(result, Err(super::StorageError::Cancelled)));
-    assert_eq!(fs::metadata(&source).expect("source retained").len(), original);
+    assert_eq!(
+        fs::metadata(&source).expect("source retained").len(),
+        original
+    );
     assert_eq!(
         blake3::hash(&fs::read(&source).expect("read unchanged source")).as_bytes(),
         &expected_hash
@@ -551,7 +591,10 @@ fn cancellation_during_streaming_import_removes_only_its_staging_file() {
     let staging = root.join(".shiori").join("staging");
     assert_eq!(fs::read_dir(staging).expect("list staging").count(), 0);
     assert_eq!(
-        engine.recover(&AtomicBool::new(false), |_| {}).expect("recover cancellation").failed_incomplete_copies,
+        engine
+            .recover(&AtomicBool::new(false), |_| {})
+            .expect("recover cancellation")
+            .failed_incomplete_copies,
         0
     );
 }
@@ -563,12 +606,24 @@ fn missing_asset_verification_is_reported_without_recreating_or_deleting_metadat
     fs::write(&source, b"file will be externally removed").expect("write source");
     let mut engine = engine_at(&temp);
     let imported = import(&mut engine, &source);
-    let object = engine.configured_root().expect("root").join(&imported.asset.relative_path);
+    let object = engine
+        .configured_root()
+        .expect("root")
+        .join(&imported.asset.relative_path);
     fs::remove_file(&object).expect("simulate externally removed object");
 
-    let result = engine.verify_asset(imported.asset.id, &AtomicBool::new(false)).expect("verify missing asset");
-    assert_eq!(result, VerificationResult::Missing { asset_id: imported.asset.id });
-    let asset = engine.database_for_tests_asset(imported.asset.id).expect("read retained metadata");
+    let result = engine
+        .verify_asset(imported.asset.id, &AtomicBool::new(false))
+        .expect("verify missing asset");
+    assert_eq!(
+        result,
+        VerificationResult::Missing {
+            asset_id: imported.asset.id
+        }
+    );
+    let asset = engine
+        .database_for_tests_asset(imported.asset.id)
+        .expect("read retained metadata");
     assert_eq!(asset.state, crate::database::StoredAssetState::Missing);
     assert!(!object.exists());
 }
@@ -580,7 +635,9 @@ fn configured_storage_root_survives_database_reopen() {
     let selected = temp.path().join("selected-library");
     let database = Database::open(&database_path).expect("open database");
     let mut engine = StorageEngine::open(database).expect("open engine");
-    let configured = engine.configure_root(&selected).expect("configure initial root");
+    let configured = engine
+        .configure_root(&selected)
+        .expect("configure initial root");
     drop(engine);
 
     let database = Database::open(&database_path).expect("reopen database");
@@ -598,40 +655,63 @@ fn relocation_recovery_activates_a_fully_verified_destination_when_source_is_una
 
     let database = Database::open(&database_path).expect("open database");
     let mut engine = StorageEngine::open(database).expect("open engine");
-    let old_root = engine.configure_root(&temp.path().join("old-storage-root")).expect("configure source root");
+    let old_root = engine
+        .configure_root(&temp.path().join("old-storage-root"))
+        .expect("configure source root");
     let imported = import(&mut engine, &source);
     drop(engine);
 
     let destination = temp.path().join("recovery-destination");
     let destination_root = StorageRoot::create(&destination).expect("create destination root");
-    let destination_object = destination_root.ensure_object_parent(&imported.asset.content_hash).expect("create destination object parent");
-    fs::copy(old_root.join(&imported.asset.relative_path), &destination_object)
-        .expect("copy fully verified destination object");
+    let destination_object = destination_root
+        .ensure_object_parent(&imported.asset.content_hash)
+        .expect("create destination object parent");
+    fs::copy(
+        old_root.join(&imported.asset.relative_path),
+        &destination_object,
+    )
+    .expect("copy fully verified destination object");
 
     let relocation_id = "relocation-recovery-test";
     let database = Database::open(&database_path).expect("open database to journal relocation");
-    database.storage().begin_relocation(
-        &super::paths::encode_json_string(relocation_id),
-        &super::paths::encode_json_string(old_root.to_str().expect("UTF-8 source root")),
-        &super::paths::encode_json_string(destination.to_str().expect("UTF-8 destination root")),
-        &super::paths::encode_json_string("verified"),
-    ).expect("persist relocation intent");
+    database
+        .storage()
+        .begin_relocation(
+            &super::paths::encode_json_string(relocation_id),
+            &super::paths::encode_json_string(old_root.to_str().expect("UTF-8 source root")),
+            &super::paths::encode_json_string(
+                destination.to_str().expect("UTF-8 destination root"),
+            ),
+            &super::paths::encode_json_string("verified"),
+        )
+        .expect("persist relocation intent");
     drop(database);
 
     let unavailable_old_root = temp.path().join("old-storage-root-offline");
-    fs::rename(&old_root, &unavailable_old_root).expect("simulate source root becoming unavailable");
+    fs::rename(&old_root, &unavailable_old_root)
+        .expect("simulate source root becoming unavailable");
 
     let database = Database::open(&database_path).expect("reopen database after simulated crash");
     let mut recovered = StorageEngine::open(database).expect("open engine with unavailable source");
     assert!(recovered.configured_root().is_none());
     assert_eq!(recovered.unavailable_root(), Some(old_root.as_path()));
 
-    let report = recovered.recover(&AtomicBool::new(false), |_| {}).expect("recover verified relocation");
+    let report = recovered
+        .recover(&AtomicBool::new(false), |_| {})
+        .expect("recover verified relocation");
     assert!(report.pending_recovery.is_empty());
-    assert_eq!(recovered.configured_root(), Some(destination_root.canonical_path()));
-    assert!(unavailable_old_root.exists(), "relocation recovery must not purge old data");
+    assert_eq!(
+        recovered.configured_root(),
+        Some(destination_root.canonical_path())
+    );
+    assert!(
+        unavailable_old_root.exists(),
+        "relocation recovery must not purge old data"
+    );
     assert!(matches!(
-        recovered.verify_asset(imported.asset.id, &AtomicBool::new(false)).expect("verify active destination"),
+        recovered
+            .verify_asset(imported.asset.id, &AtomicBool::new(false))
+            .expect("verify active destination"),
         VerificationResult::Valid { .. }
     ));
 }
@@ -648,15 +728,21 @@ fn existing_corrupt_canonical_object_is_never_overwritten_by_import() {
         .expect("reopen storage layout")
         .ensure_object_parent(&hash)
         .expect("create canonical object parent");
-    fs::write(&canonical, b"corrupted data at expected digest path").expect("plant conflicting object");
+    fs::write(&canonical, b"corrupted data at expected digest path")
+        .expect("plant conflicting object");
 
     let result = engine.import_file(&source, None, &AtomicBool::new(false), |_| {});
-    assert!(matches!(result, Err(super::StorageError::CorruptExistingObject(_))));
+    assert!(matches!(
+        result,
+        Err(super::StorageError::CorruptExistingObject(_))
+    ));
     assert_eq!(
         fs::read(&canonical).expect("corrupt object preserved"),
         b"corrupted data at expected digest path"
     );
-    let asset = engine.database_for_tests_asset_by_hash(&hash).expect("read quarantined asset metadata");
+    let asset = engine
+        .database_for_tests_asset_by_hash(&hash)
+        .expect("read quarantined asset metadata");
     assert_eq!(asset.state, crate::database::StoredAssetState::Quarantined);
 }
 
@@ -665,11 +751,19 @@ fn recovery_preserves_unknown_files_in_managed_directories() {
     let temp = TempDirectory::new();
     let mut engine = engine_at(&temp);
     let root = engine.configured_root().expect("root").to_path_buf();
-    let unknown = root.join(".shiori").join("staging").join("unowned-user-file.txt");
+    let unknown = root
+        .join(".shiori")
+        .join("staging")
+        .join("unowned-user-file.txt");
     fs::write(&unknown, b"unknown data must be preserved").expect("write unknown file");
 
-    engine.recover(&AtomicBool::new(false), |_| {}).expect("recovery without journal ownership");
-    assert_eq!(fs::read(&unknown).expect("unknown file preserved"), b"unknown data must be preserved");
+    engine
+        .recover(&AtomicBool::new(false), |_| {})
+        .expect("recovery without journal ownership");
+    assert_eq!(
+        fs::read(&unknown).expect("unknown file preserved"),
+        b"unknown data must be preserved"
+    );
 }
 
 #[test]

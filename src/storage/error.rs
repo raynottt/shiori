@@ -133,7 +133,10 @@ impl fmt::Display for StorageError {
                 f.write_str("storage operation was interrupted for worker shutdown")
             }
             Self::OperationAndCleanup { operation, cleanup } => {
-                write!(f, "storage operation failed ({operation}); cleanup also failed ({cleanup}); the journaled path was retained for recovery")
+                write!(
+                    f,
+                    "storage operation failed ({operation}); cleanup also failed ({cleanup}); the journaled path was retained for recovery"
+                )
             }
             Self::SchemaNotMigrated { found, required } => write!(
                 f,
