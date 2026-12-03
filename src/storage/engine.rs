@@ -924,7 +924,7 @@ impl StorageEngine {
                 match fs::hard_link(&stage, &target_path) {
                     Ok(()) => {}
                     Err(source_error) if source_error.kind() == io::ErrorKind::AlreadyExists => {
-                        let (hash, size) = hash_existing_file(target, &target_path, |_| {})?;
+                        let (hash, size) = hash_existing_file_cancellable(target, &target_path, Some(cancellation), |_| {})?;
                         if hash != asset.content_hash || size != asset.byte_size {
                             return Err(StorageError::CorruptExistingObject(target_path));
                         }
@@ -937,7 +937,7 @@ impl StorageEngine {
                         });
                     }
                 }
-                let (hash, size) = hash_existing_file(target, &target_path, |_| {})?;
+                let (hash, size) = hash_existing_file_cancellable(target, &target_path, Some(cancellation), |_| {})?;
                 if hash != asset.content_hash || size != asset.byte_size {
                     return Err(StorageError::CorruptExistingObject(target_path));
                 }
@@ -946,6 +946,36 @@ impl StorageEngine {
             }
         }
         Ok((copied, reused))
+    }
+
+    fn verify_relocation_target(
+        &self,
+        target: &StorageRoot,
+        cancellation: &AtomicBool,
+    ) -> Result<bool, StorageError> {
+        let mut after = None;
+        loop {
+            let assets = self.database.storage().list_assets_after(after, 200)?;
+            if assets.is_empty() {
+                break;
+            }
+            for asset in assets {
+                if cancellation.load(Ordering::Acquire) {
+                    return Err(StorageError::Cancelled);
+                }
+                after = Some(asset.id);
+                if asset.state != StoredAssetState::Available {
+                    continue;
+                }
+                let path = resolve_relative_object_path(target, &asset.relative_path, &asset.content_hash)?;
+                let (hash, size) =
+                    hash_existing_file_cancellable(target, &path, Some(cancellation), |_| {})?;
+                if hash != asset.content_hash || size != asset.byte_size {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
     }
 
     fn recover_relocation<F>(
@@ -1293,6 +1323,7 @@ fn copy_verified_object<F>(
     target_root: &StorageRoot,
     stage: &Path,
     asset: &StoredAsset,
+    cancellation: &AtomicBool,
     mut progress: F,
 ) -> Result<(), StorageError>
 where
@@ -1313,6 +1344,9 @@ where
     let mut byte_size = 0_u64;
 
     loop {
+        if cancellation.load(Ordering::Acquire) {
+            return Err(StorageError::Cancelled);
+        }
         let read = loop {
             match source_file.read(&mut buffer) {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
