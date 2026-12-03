@@ -118,7 +118,15 @@ pub fn disabled_widget_visuals(
 /// Applies a theme once at startup or immediately after the selected ThemeId changes.
 /// Existing fonts and application/domain state are retained.
 pub fn apply_theme(context: &egui::Context, theme: &ThemeDefinition) {
-    let mut style = (*context.style()).clone();
+    // egui 0.37 stores light and dark styles separately. Select the matching slot
+    // before reading it so spacing and other existing style settings are preserved.
+    let egui_theme = match theme.mode {
+        ThemeMode::Dark => egui::Theme::Dark,
+        ThemeMode::Light => egui::Theme::Light,
+    };
+    context.set_theme(egui_theme);
+
+    let mut style = (*context.style_of(egui_theme)).clone();
     style.spacing.item_spacing =
         egui::vec2(DESIGN.spacing.standard, DESIGN.spacing.standard);
     style.spacing.button_padding = egui::vec2(8.0, 4.0);
@@ -128,5 +136,33 @@ pub fn apply_theme(context: &egui::Context, theme: &ThemeDefinition) {
     style.compact_menu_style = true;
     style.visuals = visuals_for(theme);
 
-    context.set_style(style);
+    context.set_style_of(egui_theme, style);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn apply_theme_updates_the_matching_egui_style_slot() {
+        let context = egui::Context::default();
+
+        for theme in crate::theme::all_themes() {
+            let expected_mode = match theme.mode {
+                ThemeMode::Dark => egui::Theme::Dark,
+                ThemeMode::Light => egui::Theme::Light,
+            };
+
+            apply_theme(&context, theme);
+
+            assert_eq!(context.theme(), expected_mode);
+            let style = context.style_of(expected_mode);
+            assert_eq!(style.visuals.panel_fill, theme.colors.background);
+            assert_eq!(style.visuals.dark_mode, theme.mode == ThemeMode::Dark);
+            assert_eq!(
+                style.spacing.item_spacing,
+                egui::vec2(DESIGN.spacing.standard, DESIGN.spacing.standard)
+            );
+        }
+    }
 }
