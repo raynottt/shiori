@@ -1,0 +1,139 @@
+name: Stage 06 — Local storage engine
+
+on:
+  push:
+    branches:
+      - stage-06-local-storage-engine
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "src/**"
+      - "migrations/**"
+      - "tests/**"
+      - ".github/workflows/stage-06-storage.yml"
+      - "docs/**"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "src/**"
+      - "migrations/**"
+      - "tests/**"
+      - ".github/workflows/stage-06-storage.yml"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stage-06-storage-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-stable:
+    name: Windows x64 / MSVC — stable
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out tested source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install stable Rust and rustfmt
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Install declared MSRV for lockfile bootstrap
+        shell: pwsh
+        run: rustup toolchain install 1.95.0 --profile minimal
+
+      - name: Generate lockfile only when the BLAKE3 dependency is not resolved
+        shell: pwsh
+        run: |
+          if (-not (Select-String -Path Cargo.lock -Pattern '^name = "blake3"$' -Quiet)) {
+            cargo +1.95.0 generate-lockfile
+          }
+
+      - name: Check patch whitespace
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq "pull_request") {
+            git diff --check "origin/$env:GITHUB_BASE_REF...HEAD"
+          } else {
+            git diff --check "HEAD^..HEAD"
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Check repository formatting (blocking)
+        run: cargo fmt --all -- --check
+
+      - name: Compile all targets
+        run: cargo check --all-targets --locked
+
+      - name: Run unit and integration tests
+        shell: pwsh
+        run: cargo test --all-targets --locked -- --nocapture
+
+      - name: Build optimized release
+        run: cargo build --release --locked
+
+      - name: Inspect resolved dependency features
+        shell: pwsh
+        run: |
+          cargo tree -e features --locked | Tee-Object -FilePath cargo-features.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $tree = Get-Content cargo-features.txt -Raw
+          if ($tree -match 'wgpu v[0-9]' -or $tree -match 'egui-wgpu v[0-9]') {
+            throw "Unexpected wgpu dependency found in the resolved feature graph."
+          }
+
+      - name: Upload resolved lockfile and feature graph
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage-06-build-evidence
+          path: |
+            Cargo.lock
+            cargo-features.txt
+          if-no-files-found: ignore
+
+  windows-msrv:
+    name: Windows x64 / MSVC — Rust 1.95.0 MSRV
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out tested source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install exact Rust 1.95.0 toolchain
+        uses: dtolnay/rust-toolchain@1.95.0
+
+      - name: Verify compiler and Cargo
+        shell: pwsh
+        run: |
+          rustc +1.95.0 --version
+          cargo +1.95.0 --version
+
+      - name: Generate lockfile only when the BLAKE3 dependency is not resolved
+        shell: pwsh
+        run: |
+          if (-not (Select-String -Path Cargo.lock -Pattern '^name = "blake3"$' -Quiet)) {
+            cargo +1.95.0 generate-lockfile
+          }
+
+      - name: Compile all targets with declared MSRV
+        run: cargo +1.95.0 check --all-targets --locked
+
+      - name: Run tests with declared MSRV
+        shell: pwsh
+        run: cargo +1.95.0 test --all-targets --locked -- --nocapture
+
+      - name: Build optimized release with declared MSRV
+        run: cargo +1.95.0 build --release --locked
