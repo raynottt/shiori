@@ -2,14 +2,14 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError},
     },
     thread::{self, JoinHandle},
     time::Duration,
 };
 
-use crate::database::{AssetId, Database};
+use crate::database::{AssetId, Database, ImportJob};
 
 use super::{
     StorageError,
@@ -21,6 +21,8 @@ use super::{
 
 pub const STORAGE_COMMAND_QUEUE_CAPACITY: usize = 8;
 pub const STORAGE_EVENT_QUEUE_CAPACITY: usize = 64;
+pub const STORAGE_MAX_PENDING_OPERATIONS: usize = STORAGE_COMMAND_QUEUE_CAPACITY + 1;
+pub const STORAGE_PROGRESS_EVENT_CAPACITY: usize = STORAGE_EVENT_QUEUE_CAPACITY - STORAGE_MAX_PENDING_OPERATIONS - 2;
 
 #[derive(Debug)]
 pub struct OperationTicket {
@@ -46,6 +48,7 @@ pub enum StorageOutcome {
     Relocated(RelocationResult),
     Recovered(RecoveryReport),
     Trashed(PathBuf),
+    ImportJob(Option<ImportJob>),
 }
 
 #[derive(Debug)]
@@ -96,6 +99,7 @@ enum StorageCommand {
         asset_id: AssetId,
         cancel: Arc<AtomicBool>,
     },
+    QueryImportJob { id: String, job_id: String, cancel: Arc<AtomicBool> },
     Shutdown,
 }
 
@@ -106,6 +110,8 @@ pub struct StorageWorker {
     events: Receiver<StorageEvent>,
     active_cancellation: Arc<Mutex<Option<Arc<AtomicBool>>>>,
     stopping: Arc<AtomicBool>,
+    pending_operations: Arc<AtomicUsize>,
+    queued_progress_events: Arc<AtomicUsize>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -118,6 +124,10 @@ impl StorageWorker {
         let stopping = Arc::new(AtomicBool::new(false));
         let worker_active = Arc::clone(&active_cancellation);
         let worker_stopping = Arc::clone(&stopping);
+        let pending_operations = Arc::new(AtomicUsize::new(0));
+        let queued_progress_events = Arc::new(AtomicUsize::new(0));
+        let worker_pending = Arc::clone(&pending_operations);
+        let worker_progress = Arc::clone(&queued_progress_events);
 
         let thread = thread::Builder::new()
             .name("shiori-storage".to_owned())
@@ -154,7 +164,7 @@ impl StorageWorker {
                                 }
                             }
 
-                            process_command(&mut engine, command, &event_sender, &worker_stopping);
+                            process_command(&mut engine, command, &event_sender, &worker_stopping, &worker_progress);
 
                             if let Ok(mut active) = worker_active.lock() {
                                 *active = None;
@@ -190,6 +200,8 @@ impl StorageWorker {
                 events: event_receiver,
                 active_cancellation,
                 stopping,
+                pending_operations,
+                queued_progress_events,
                 thread: Some(thread),
             }),
             Ok(Err(error)) => {
@@ -258,18 +270,36 @@ impl StorageWorker {
         })
     }
 
+    pub fn submit_import_job_status(&self, job_id: impl Into<String>) -> Result<OperationTicket, StorageError> {
+        let job_id = job_id.into();
+        if job_id.trim().is_empty() || job_id.len() > 128 {
+            return Err(StorageError::InvalidPath("invalid import job ID".to_owned()));
+        }
+        self.submit(|id, cancel| StorageCommand::QueryImportJob { id, job_id, cancel })
+    }
+
     fn submit<F>(&self, build: F) -> Result<OperationTicket, StorageError>
     where
         F: FnOnce(String, Arc<AtomicBool>) -> StorageCommand,
     {
         let sender = self.sender.as_ref().ok_or(StorageError::WorkerStopped)?;
+        if self.pending_operations.fetch_update(Ordering::AcqRel, Ordering::Acquire,
+            |count| (count < STORAGE_MAX_PENDING_OPERATIONS).then_some(count + 1)).is_err() {
+            return Err(StorageError::QueueFull);
+        }
         let id = next_ticket_id();
         let cancellation = Arc::new(AtomicBool::new(false));
         let command = build(id.clone(), Arc::clone(&cancellation));
         match sender.try_send(command) {
             Ok(()) => Ok(OperationTicket { id, cancellation }),
-            Err(TrySendError::Full(_)) => Err(StorageError::QueueFull),
-            Err(TrySendError::Disconnected(_)) => Err(StorageError::WorkerStopped),
+            Err(TrySendError::Full(_)) => {
+                self.pending_operations.fetch_sub(1, Ordering::AcqRel);
+                Err(StorageError::QueueFull)
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                self.pending_operations.fetch_sub(1, Ordering::AcqRel);
+                Err(StorageError::WorkerStopped)
+            }
         }
     }
 
@@ -277,18 +307,26 @@ impl StorageWorker {
     /// terminal results are sent to the bounded event queue.
     pub fn try_recv_event(&self) -> Option<StorageEvent> {
         match self.events.try_recv() {
-            Ok(event) => Some(event),
+            Ok(event) => { self.account_event_consumed(&event); Some(event) }
             Err(TryRecvError::Empty | TryRecvError::Disconnected) => None,
         }
     }
 
     pub fn recv_event_timeout(&self, timeout: Duration) -> Result<StorageEvent, StorageError> {
-        self.events
-            .recv_timeout(timeout)
-            .map_err(|error| match error {
-                mpsc::RecvTimeoutError::Timeout => StorageError::Interrupted,
-                mpsc::RecvTimeoutError::Disconnected => StorageError::WorkerStopped,
-            })
+        let event = self.events.recv_timeout(timeout).map_err(|error| match error {
+            mpsc::RecvTimeoutError::Timeout => StorageError::Interrupted,
+            mpsc::RecvTimeoutError::Disconnected => StorageError::WorkerStopped,
+        })?;
+        self.account_event_consumed(&event);
+        Ok(event)
+    }
+
+    fn account_event_consumed(&self, event: &StorageEvent) {
+        match event {
+            StorageEvent::Progress { .. } => { self.queued_progress_events.fetch_sub(1, Ordering::AcqRel); }
+            StorageEvent::Finished { .. } => { self.pending_operations.fetch_sub(1, Ordering::AcqRel); }
+            StorageEvent::Ready { .. } | StorageEvent::Stopped => {}
+        }
     }
 
     pub fn shutdown(mut self) {
@@ -322,6 +360,7 @@ fn process_command(
     command: StorageCommand,
     events: &SyncSender<StorageEvent>,
     stopping: &AtomicBool,
+    queued_progress_events: &AtomicUsize,
 ) {
     let id = command_id(&command).to_owned();
     let Some(cancellation) = command_cancellation(&command) else {
@@ -345,15 +384,8 @@ fn process_command(
             let progress_id = id.clone();
             engine
                 .import_file(&source, target, &cancellation, {
-                    let mut emitted = 0_u8;
                     move |progress| {
-                        if emitted < 4 {
-                            emitted += 1;
-                            let _ = events.try_send(StorageEvent::Progress {
-                                operation_id: progress_id.clone(),
-                                progress,
-                            });
-                        }
+                        send_progress_event(events, queued_progress_events, progress_id.clone(), progress);
                     }
                 })
                 .map(StorageOutcome::Imported)
@@ -418,6 +450,13 @@ fn process_command(
                     .map(StorageOutcome::Trashed)
             }
         }
+        StorageCommand::QueryImportJob { job_id, .. } => {
+            if cancellation.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
+                Err(StorageError::Cancelled)
+            } else {
+                engine.get_import_job(&job_id).map(StorageOutcome::ImportJob)
+            }
+        }
         StorageCommand::Shutdown => return,
     };
 
@@ -434,7 +473,8 @@ fn command_id(command: &StorageCommand) -> &str {
         | StorageCommand::Verify { id, .. }
         | StorageCommand::Relocate { id, .. }
         | StorageCommand::Recover { id, .. }
-        | StorageCommand::Trash { id, .. } => id,
+        | StorageCommand::Trash { id, .. }
+        | StorageCommand::QueryImportJob { id, .. } => id,
         StorageCommand::Shutdown => "shutdown",
     }
 }
@@ -446,8 +486,24 @@ fn command_cancellation(command: &StorageCommand) -> Option<Arc<AtomicBool>> {
         | StorageCommand::Verify { cancel, .. }
         | StorageCommand::Relocate { cancel, .. }
         | StorageCommand::Recover { cancel, .. }
-        | StorageCommand::Trash { cancel, .. } => Some(Arc::clone(cancel)),
+        | StorageCommand::Trash { cancel, .. }
+        | StorageCommand::QueryImportJob { cancel, .. } => Some(Arc::clone(cancel)),
         StorageCommand::Shutdown => None,
+    }
+}
+
+fn send_progress_event(
+    events: &SyncSender<StorageEvent>,
+    queued_progress_events: &AtomicUsize,
+    operation_id: String,
+    progress: ImportProgress,
+) {
+    if queued_progress_events.fetch_update(Ordering::AcqRel, Ordering::Acquire,
+        |count| (count < STORAGE_PROGRESS_EVENT_CAPACITY).then_some(count + 1)).is_err() {
+        return;
+    }
+    if events.try_send(StorageEvent::Progress { operation_id, progress }).is_err() {
+        queued_progress_events.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
