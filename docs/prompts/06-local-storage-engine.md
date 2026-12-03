@@ -897,7 +897,17 @@ cargo build --release --locked
 cargo tree -e features --locked
 ~~~
 
-Also run the exact declared MSRV toolchain, currently Rust 1.95.0, for locked all-target compile, tests, and optimized release build.
+Also run the exact declared MSRV toolchain, currently Rust 1.95.0, for locked all-target compile, tests, and optimized release build. For the currently declared version, the explicit commands are:
+
+~~~powershell
+cargo +1.95.0 --version
+rustc +1.95.0 --version --verbose
+cargo +1.95.0 check --all-targets --locked
+cargo +1.95.0 test --all-targets --locked
+cargo +1.95.0 build --release --locked
+~~~
+
+If the repository's declared MSRV changes before implementation, replace these version-qualified commands with the exact declared toolchain and record both the compiler and Cargo versions.
 
 Use the exact workflow and commands found in the current repository. Do not invent a workflow name or claim a command passed merely because it exists in a document.
 
