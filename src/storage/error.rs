@@ -133,7 +133,9 @@ impl fmt::Display for StorageError {
             Self::Interrupted => {
                 f.write_str("storage operation was interrupted for worker shutdown")
             }
-            Self::EventTimeout => f.write_str("no storage worker event arrived before the requested timeout"),
+            Self::EventTimeout => {
+                f.write_str("no storage worker event arrived before the requested timeout")
+            }
             Self::OperationAndCleanup { operation, cleanup } => {
                 write!(
                     f,

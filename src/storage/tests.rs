@@ -435,14 +435,20 @@ fn relocation_verifies_destination_keeps_original_and_preserves_unrelated_files(
 fn relocation_rejects_nested_roots_before_creating_destination() {
     let temp = TempDirectory::new();
     let mut engine = engine_at(&temp);
-    let configured = engine.configured_root().expect("configured root").to_path_buf();
+    let configured = engine
+        .configured_root()
+        .expect("configured root")
+        .to_path_buf();
 
     let nested = configured.join("nested-destination");
     assert!(matches!(
         engine.relocate_to(&nested, &AtomicBool::new(false), |_| {}),
         Err(super::StorageError::InvalidPath(_))
     ));
-    assert!(!nested.exists(), "nested destination must be rejected before any directory is created");
+    assert!(
+        !nested.exists(),
+        "nested destination must be rejected before any directory is created"
+    );
 
     let parent = configured.parent().expect("source parent");
     assert!(matches!(
@@ -786,7 +792,9 @@ fn externally_moved_root_requires_explicit_verified_rebinding() {
 
     let database = Database::open(&database_path).expect("open database");
     let mut engine = StorageEngine::open(database).expect("open engine");
-    let old_root = engine.configure_root(&temp.path().join("original-root")).expect("configure root");
+    let old_root = engine
+        .configure_root(&temp.path().join("original-root"))
+        .expect("configure root");
     let imported = import(&mut engine, &source);
     drop(engine);
 
@@ -798,11 +806,15 @@ fn externally_moved_root_requires_explicit_verified_rebinding() {
     assert!(unavailable.configured_root().is_none());
     assert_eq!(unavailable.unavailable_root(), Some(old_root.as_path()));
 
-    let rebound = unavailable.restore_unavailable_root(&moved_root).expect("explicitly verify and restore moved root");
+    let rebound = unavailable
+        .restore_unavailable_root(&moved_root)
+        .expect("explicitly verify and restore moved root");
     assert_eq!(unavailable.configured_root(), Some(rebound.as_path()));
     assert!(unavailable.unavailable_root().is_none());
     assert!(matches!(
-        unavailable.verify_asset(imported.asset.id, &AtomicBool::new(false)).expect("verify rebound asset"),
+        unavailable
+            .verify_asset(imported.asset.id, &AtomicBool::new(false))
+            .expect("verify rebound asset"),
         VerificationResult::Valid { .. }
     ));
 }
@@ -816,7 +828,9 @@ fn externally_moved_root_rebind_rejects_a_partial_object_set() {
 
     let database = Database::open(&database_path).expect("open database");
     let mut engine = StorageEngine::open(database).expect("open engine");
-    let old_root = engine.configure_root(&temp.path().join("partial-original-root")).expect("configure root");
+    let old_root = engine
+        .configure_root(&temp.path().join("partial-original-root"))
+        .expect("configure root");
     let imported = import(&mut engine, &source);
     let relative = imported.asset.relative_path.clone();
     drop(engine);

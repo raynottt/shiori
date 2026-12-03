@@ -22,7 +22,8 @@ use super::{
 pub const STORAGE_COMMAND_QUEUE_CAPACITY: usize = 8;
 pub const STORAGE_EVENT_QUEUE_CAPACITY: usize = 64;
 pub const STORAGE_MAX_PENDING_OPERATIONS: usize = STORAGE_COMMAND_QUEUE_CAPACITY + 1;
-pub const STORAGE_PROGRESS_EVENT_CAPACITY: usize = STORAGE_EVENT_QUEUE_CAPACITY - STORAGE_MAX_PENDING_OPERATIONS - 2;
+pub const STORAGE_PROGRESS_EVENT_CAPACITY: usize =
+    STORAGE_EVENT_QUEUE_CAPACITY - STORAGE_MAX_PENDING_OPERATIONS - 2;
 
 #[derive(Debug)]
 pub struct OperationTicket {
@@ -99,7 +100,11 @@ enum StorageCommand {
         asset_id: AssetId,
         cancel: Arc<AtomicBool>,
     },
-    QueryImportJob { id: String, job_id: String, cancel: Arc<AtomicBool> },
+    QueryImportJob {
+        id: String,
+        job_id: String,
+        cancel: Arc<AtomicBool>,
+    },
     Shutdown,
 }
 
@@ -163,7 +168,13 @@ impl StorageWorker {
                                 }
                             }
 
-                            process_command(&mut engine, command, &event_sender, &worker_stopping, &worker_progress);
+                            process_command(
+                                &mut engine,
+                                command,
+                                &event_sender,
+                                &worker_stopping,
+                                &worker_progress,
+                            );
 
                             if let Ok(mut active) = worker_active.lock() {
                                 *active = None;
@@ -269,10 +280,15 @@ impl StorageWorker {
         })
     }
 
-    pub fn submit_import_job_status(&self, job_id: impl Into<String>) -> Result<OperationTicket, StorageError> {
+    pub fn submit_import_job_status(
+        &self,
+        job_id: impl Into<String>,
+    ) -> Result<OperationTicket, StorageError> {
         let job_id = job_id.into();
         if job_id.trim().is_empty() || job_id.len() > 128 {
-            return Err(StorageError::InvalidPath("invalid import job ID".to_owned()));
+            return Err(StorageError::InvalidPath(
+                "invalid import job ID".to_owned(),
+            ));
         }
         self.submit(|id, cancel| StorageCommand::QueryImportJob { id, job_id, cancel })
     }
@@ -282,8 +298,13 @@ impl StorageWorker {
         F: FnOnce(String, Arc<AtomicBool>) -> StorageCommand,
     {
         let sender = self.sender.as_ref().ok_or(StorageError::WorkerStopped)?;
-        if self.pending_operations.fetch_update(Ordering::AcqRel, Ordering::Acquire,
-            |count| (count < STORAGE_MAX_PENDING_OPERATIONS).then_some(count + 1)).is_err() {
+        if self
+            .pending_operations
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                (count < STORAGE_MAX_PENDING_OPERATIONS).then_some(count + 1)
+            })
+            .is_err()
+        {
             return Err(StorageError::QueueFull);
         }
         let id = next_ticket_id();
@@ -306,24 +327,34 @@ impl StorageWorker {
     /// terminal results are sent to the bounded event queue.
     pub fn try_recv_event(&self) -> Option<StorageEvent> {
         match self.events.try_recv() {
-            Ok(event) => { self.account_event_consumed(&event); Some(event) }
+            Ok(event) => {
+                self.account_event_consumed(&event);
+                Some(event)
+            }
             Err(TryRecvError::Empty | TryRecvError::Disconnected) => None,
         }
     }
 
     pub fn recv_event_timeout(&self, timeout: Duration) -> Result<StorageEvent, StorageError> {
-        let event = self.events.recv_timeout(timeout).map_err(|error| match error {
-            mpsc::RecvTimeoutError::Timeout => StorageError::Interrupted,
-            mpsc::RecvTimeoutError::Disconnected => StorageError::WorkerStopped,
-        })?;
+        let event = self
+            .events
+            .recv_timeout(timeout)
+            .map_err(|error| match error {
+                mpsc::RecvTimeoutError::Timeout => StorageError::Interrupted,
+                mpsc::RecvTimeoutError::Disconnected => StorageError::WorkerStopped,
+            })?;
         self.account_event_consumed(&event);
         Ok(event)
     }
 
     fn account_event_consumed(&self, event: &StorageEvent) {
         match event {
-            StorageEvent::Progress { .. } => { self.queued_progress_events.fetch_sub(1, Ordering::AcqRel); }
-            StorageEvent::Finished { .. } => { self.pending_operations.fetch_sub(1, Ordering::AcqRel); }
+            StorageEvent::Progress { .. } => {
+                self.queued_progress_events.fetch_sub(1, Ordering::AcqRel);
+            }
+            StorageEvent::Finished { .. } => {
+                self.pending_operations.fetch_sub(1, Ordering::AcqRel);
+            }
             StorageEvent::Ready { .. } | StorageEvent::Stopped => {}
         }
     }
@@ -384,7 +415,12 @@ fn process_command(
             engine
                 .import_file(&source, target, &cancellation, {
                     move |progress| {
-                        send_progress_event(events, queued_progress_events, progress_id.clone(), progress);
+                        send_progress_event(
+                            events,
+                            queued_progress_events,
+                            progress_id.clone(),
+                            progress,
+                        );
                     }
                 })
                 .map(StorageOutcome::Imported)
@@ -407,7 +443,12 @@ fn process_command(
                     .relocate_to(&destination, &cancellation, {
                         let progress_id = progress_id.clone();
                         move |progress| {
-                            send_progress_event(events, queued_progress_events, progress_id.clone(), progress);
+                            send_progress_event(
+                                events,
+                                queued_progress_events,
+                                progress_id.clone(),
+                                progress,
+                            );
                         }
                     })
                     .map(StorageOutcome::Relocated)
@@ -422,7 +463,12 @@ fn process_command(
                     .recover(&cancellation, {
                         let progress_id = progress_id.clone();
                         move |progress| {
-                            send_progress_event(events, queued_progress_events, progress_id.clone(), progress);
+                            send_progress_event(
+                                events,
+                                queued_progress_events,
+                                progress_id.clone(),
+                                progress,
+                            );
                         }
                     })
                     .map(StorageOutcome::Recovered)
@@ -441,7 +487,9 @@ fn process_command(
             if cancellation.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
                 Err(StorageError::Cancelled)
             } else {
-                engine.get_import_job(&job_id).map(StorageOutcome::ImportJob)
+                engine
+                    .get_import_job(&job_id)
+                    .map(StorageOutcome::ImportJob)
             }
         }
         StorageCommand::Shutdown => return,
@@ -485,11 +533,21 @@ fn send_progress_event(
     operation_id: String,
     progress: ImportProgress,
 ) {
-    if queued_progress_events.fetch_update(Ordering::AcqRel, Ordering::Acquire,
-        |count| (count < STORAGE_PROGRESS_EVENT_CAPACITY).then_some(count + 1)).is_err() {
+    if queued_progress_events
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+            (count < STORAGE_PROGRESS_EVENT_CAPACITY).then_some(count + 1)
+        })
+        .is_err()
+    {
         return;
     }
-    if events.try_send(StorageEvent::Progress { operation_id, progress }).is_err() {
+    if events
+        .try_send(StorageEvent::Progress {
+            operation_id,
+            progress,
+        })
+        .is_err()
+    {
         queued_progress_events.fetch_sub(1, Ordering::AcqRel);
     }
 }

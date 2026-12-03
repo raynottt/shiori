@@ -142,22 +142,30 @@ impl StorageEngine {
     /// Explicitly rebinds a root that was moved or restored outside SHIORI.
     /// Every database asset still marked available must match its recorded BLAKE3 digest
     /// before the new path can replace the unavailable settings value.
-    pub fn restore_unavailable_root(&mut self, destination: &Path) -> Result<PathBuf, StorageError> {
+    pub fn restore_unavailable_root(
+        &mut self,
+        destination: &Path,
+    ) -> Result<PathBuf, StorageError> {
         if self.root.is_some() {
             return Err(StorageError::InvalidPath(
                 "the active storage root is already available; use relocate_to for a controlled move".to_owned(),
             ));
         }
-        let expected_root = self.unavailable_root.as_ref().ok_or(StorageError::StorageNotConfigured)?;
+        let expected_root = self
+            .unavailable_root
+            .as_ref()
+            .ok_or(StorageError::StorageNotConfigured)?;
         if self.database.storage().relocation_journal()?.is_some() {
             return Err(StorageError::InvalidPath(
                 "a relocation journal exists; recover that operation before rebinding a storage root".to_owned(),
             ));
         }
 
-        let expected_json = encode_json_string(expected_root.to_str().ok_or_else(|| {
-            StorageError::UnsupportedPathEncoding(expected_root.clone())
-        })?);
+        let expected_json = encode_json_string(
+            expected_root
+                .to_str()
+                .ok_or_else(|| StorageError::UnsupportedPathEncoding(expected_root.clone()))?,
+        );
         let target = StorageRoot::open_existing(destination)?;
         let mut after = None;
         loop {
@@ -170,10 +178,16 @@ impl StorageEngine {
                 if asset.state != StoredAssetState::Available {
                     continue;
                 }
-                let path = resolve_relative_object_path(&target, &asset.relative_path, &asset.content_hash)?;
+                let path = resolve_relative_object_path(
+                    &target,
+                    &asset.relative_path,
+                    &asset.content_hash,
+                )?;
                 let (hash, size) = match hash_existing_file(&target, &path, |_| {}) {
                     Ok(value) => value,
-                    Err(StorageError::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
+                    Err(StorageError::Io { source, .. })
+                        if source.kind() == io::ErrorKind::NotFound =>
+                    {
                         return Err(StorageError::InvalidPath(format!(
                             "replacement root is missing available asset {}",
                             asset.id.get()
@@ -187,12 +201,18 @@ impl StorageEngine {
             }
         }
 
-        let replacement_json = encode_json_string(target.canonical_path().to_str().ok_or_else(|| {
-            StorageError::UnsupportedPathEncoding(target.canonical_path().to_path_buf())
-        })?);
-        if !self.database.storage().restore_storage_root_json(&expected_json, &replacement_json)? {
+        let replacement_json =
+            encode_json_string(target.canonical_path().to_str().ok_or_else(|| {
+                StorageError::UnsupportedPathEncoding(target.canonical_path().to_path_buf())
+            })?);
+        if !self
+            .database
+            .storage()
+            .restore_storage_root_json(&expected_json, &replacement_json)?
+        {
             return Err(StorageError::InvalidStorageSetting(
-                "configured storage root changed while the replacement was being verified".to_owned(),
+                "configured storage root changed while the replacement was being verified"
+                    .to_owned(),
             ));
         }
         let result = target.canonical_path().to_path_buf();
@@ -889,7 +909,10 @@ impl StorageEngine {
     }
 
     pub fn get_import_job(&self, job_id: &str) -> Result<Option<ImportJob>, StorageError> {
-        self.database.storage().get_import_job(job_id).map_err(StorageError::from)
+        self.database
+            .storage()
+            .get_import_job(job_id)
+            .map_err(StorageError::from)
     }
 
     pub fn verify_asset(
@@ -1489,8 +1512,9 @@ impl StorageEngine {
 fn canonicalize_future_path(path: &Path) -> Result<PathBuf, StorageError> {
     super::paths::validate_user_root_path(path)?;
     if fs::symlink_metadata(path).is_ok() {
-        return fs::canonicalize(path)
-            .map_err(|source| StorageError::io("canonicalize relocation destination", path, source));
+        return fs::canonicalize(path).map_err(|source| {
+            StorageError::io("canonicalize relocation destination", path, source)
+        });
     }
 
     let mut ancestor = path.to_path_buf();
@@ -1498,11 +1522,15 @@ fn canonicalize_future_path(path: &Path) -> Result<PathBuf, StorageError> {
     loop {
         match fs::symlink_metadata(&ancestor) {
             Ok(metadata) => {
-                if metadata.file_type().is_symlink() || is_reparse_point(&metadata) || !metadata.is_dir() {
+                if metadata.file_type().is_symlink()
+                    || is_reparse_point(&metadata)
+                    || !metadata.is_dir()
+                {
                     return Err(StorageError::UnsafePath(ancestor));
                 }
-                let mut resolved = fs::canonicalize(&ancestor)
-                    .map_err(|source| StorageError::io("canonicalize relocation parent", &ancestor, source))?;
+                let mut resolved = fs::canonicalize(&ancestor).map_err(|source| {
+                    StorageError::io("canonicalize relocation parent", &ancestor, source)
+                })?;
                 for component in suffix.iter().rev() {
                     resolved.push(component);
                 }
@@ -1510,15 +1538,25 @@ fn canonicalize_future_path(path: &Path) -> Result<PathBuf, StorageError> {
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 let name = ancestor.file_name().ok_or_else(|| {
-                    StorageError::InvalidPath("relocation destination has no existing parent".to_owned())
+                    StorageError::InvalidPath(
+                        "relocation destination has no existing parent".to_owned(),
+                    )
                 })?;
                 suffix.push(name.to_os_string());
                 let parent = ancestor.parent().ok_or_else(|| {
-                    StorageError::InvalidPath("relocation destination has no existing parent".to_owned())
+                    StorageError::InvalidPath(
+                        "relocation destination has no existing parent".to_owned(),
+                    )
                 })?;
                 ancestor = parent.to_path_buf();
             }
-            Err(source) => return Err(StorageError::io("inspect relocation destination parent", &ancestor, source)),
+            Err(source) => {
+                return Err(StorageError::io(
+                    "inspect relocation destination parent",
+                    &ancestor,
+                    source,
+                ));
+            }
         }
     }
 }

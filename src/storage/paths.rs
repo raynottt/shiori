@@ -140,11 +140,13 @@ impl StorageRoot {
     }
 
     pub(super) fn ensure_contained(&self, path: &Path) -> Result<(), StorageError> {
-        let root_metadata = fs::symlink_metadata(&self.canonical)
-            .map_err(|source| StorageError::io("reinspect canonical storage root", &self.canonical, source))?;
+        let root_metadata = fs::symlink_metadata(&self.canonical).map_err(|source| {
+            StorageError::io("reinspect canonical storage root", &self.canonical, source)
+        })?;
         ensure_real_directory(&self.canonical, &root_metadata)?;
-        let canonical_again = fs::canonicalize(&self.canonical)
-            .map_err(|source| StorageError::io("recanonicalize storage root", &self.canonical, source))?;
+        let canonical_again = fs::canonicalize(&self.canonical).map_err(|source| {
+            StorageError::io("recanonicalize storage root", &self.canonical, source)
+        })?;
         if canonical_again != self.canonical {
             return Err(StorageError::UnsafePath(self.canonical.clone()));
         }
