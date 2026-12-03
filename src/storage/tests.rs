@@ -2,7 +2,11 @@ use std::{
     fs::{self, File},
     io::Write,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, AtomicU64, Ordering},
+    sync::{
+        Arc, Barrier,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -250,11 +254,21 @@ fn identical_content_reuses_one_object_and_tracks_multiple_mod_references() {
     ));
 
     drop(engine);
-    let database = Database::open(&database_path).expect("reopen database");
+    let database = Database::open(&database_path).expect("reopen database to remove one reference");
     database
         .mods()
         .delete(mod_a.id)
         .expect("remove first mod relationship");
+    drop(database);
+
+    let engine = StorageEngine::open(Database::open(&database_path).expect("reopen after one reference"))
+        .expect("reopen storage engine after one mod deletion");
+    assert_eq!(engine.database_for_tests_reference_count(first.asset.id), 1);
+    let shared_object = engine.configured_root().expect("active root").join(&first.asset.relative_path);
+    assert!(shared_object.is_file(), "one remaining mod reference must preserve shared bytes");
+    drop(engine);
+
+    let database = Database::open(&database_path).expect("reopen database to remove final reference");
     database
         .mods()
         .delete(mod_b.id)
