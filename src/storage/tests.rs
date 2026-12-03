@@ -494,7 +494,7 @@ fn concurrent_identical_imports_create_one_asset_and_one_physical_object() {
     let expected_hash = write_large_file(&source_a, 3 * 1024 * 1024 + 17, 0x6d);
     fs::copy(&source_a, &source_b).expect("copy identical parallel source");
 
-    let database = Database::open(&database_path).expect("open concurrent database");
+    let mut database = Database::open(&database_path).expect("open concurrent database");
     database.migrate().expect("migrate concurrent database");
     drop(database);
     let mut initial =
