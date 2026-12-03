@@ -118,12 +118,12 @@ DatabaseError distinguishes connection/open, connection configuration, migration
 
 ## 10. Test coverage and execution result
 
-The Stage 05.1 close-out GitHub Actions run [47025534079](https://github.com/raynottt/shiori/actions/runs/47025534079) executed the tests on Windows x64/MSVC using two toolchains:
+The latest verified PR #3 GitHub Actions run [47026750777](https://github.com/raynottt/shiori/actions/runs/47026750777) is associated with PR head `a7afa5c9c6db5059aed5f68c770f75283ff7aff0` and completed both Windows x64/MSVC validation jobs successfully:
 
 - Stable Rust 1.100.1: **26 unit tests passed; 3 integration tests passed**.
 - Declared MSRV Rust 1.95.0: **26 unit tests passed; 3 integration tests passed**.
 
-No test failures, ignored tests or filtered tests were reported. The same run passed the all-targets compile and optimized release build on both toolchains.
+Both jobs also passed the all-targets locked compile and optimized locked release build. The stable job passed the blocking repository formatter, whitespace check, and active dependency-feature guard. Section 13 records the older workflow run and its source-attribution limitation.
 
 Coverage includes migration initialization/idempotence/rollback, future-schema rejection, connection PRAGMAs, busy-timeout classification, repository CRUD and ordering, missing-parent and same-game foreign keys, uniqueness and deletion restrictions, asset metadata integrity, tag normalization, settings persistence, and missing-record/query-limit behavior.
 
@@ -142,7 +142,7 @@ No Cargo.toml dependency version, SQL migration, schema, database API or applica
 
 ## 12. Scope limits
 
-No storage root management, file import/copy/move/delete, BLAKE3 hashing, deduplication, recovery scanner, physical verification, provider network retrieval, URL import, app workflows, main UI, or performance profiling was implemented. No theme identifiers, theme definitions, or rendering backend selection were changed. The existing egui theme adapter was updated to the egui 0.37 theme-specific style API so the project compiles against its pinned UI dependency.
+Stage 05 and its Stage 05.1 close-out did not implement storage-root management, file import/copy/move/delete, BLAKE3 hashing, deduplication, recovery scanning, or physical verification. Provider network retrieval, URL import, application workflows, main UI, and performance profiling were also outside that scope. A separate Stage 06 implementation is proposed in open PR #4; it is not merged or validated by this report. No theme identifiers, theme definitions, or rendering backend selection were changed. The existing egui theme adapter was updated to the egui 0.37 theme-specific style API so the project compiles against its pinned UI dependency.
 
 ## 13. Exact validation
 
@@ -150,12 +150,19 @@ No storage root management, file import/copy/move/delete, BLAKE3 hashing, dedupl
 
 GitHub Actions run [47015744874](https://github.com/raynottt/shiori/actions/runs/47015744874) validated code head `34bf6a956822f6c63c41b9116cb9c614e0575aee` on Windows x64/MSVC with stable Rust 1.100.1. It passed `cargo check --all-targets`, 26 unit tests, 3 integration tests, `cargo build --release`, `cargo tree -e features` and the guard against active `wgpu`/`egui-wgpu` features. Its repository-wide rustfmt audit was non-blocking and emitted diffs; it is historical evidence, not a formatting pass.
 
-### Stage 05.1 close-out CI
+### Earlier Stage 05.1 workflow run and source attribution
 
-GitHub Actions run [47025534079](https://github.com/raynottt/shiori/actions/runs/47025534079) tested source head `ca3dd31f59ea8eecb24cb1ccea5f23af01fcce93` on Windows x64/MSVC. Both validation jobs checked out that exact commit.
+GitHub Actions run [47025534079](https://github.com/raynottt/shiori/actions/runs/47025534079) completed successfully. Its GitHub run metadata records the push event head as `5258ca39bf62c9706f8ac2e6d59ecd4f067f7327`. The run included the lockfile/formatting bootstrap job and Windows stable and Rust 1.95.0 jobs; all three jobs completed successfully.
+
+The workflow version used at that time checked out the moving branch ref `chore/stage-05-tech-debt`, not an immutable event SHA. The job logs do not record the resolved checkout SHA for the stable/MSRV jobs. Commit `ca3dd31f59ea8eecb24cb1ccea5f23af01fcce93` is present later in the PR #3 commit history and records the Cargo.lock generation and rustfmt change, but this report does not claim that run 47025534079 definitively tested that exact SHA. Treat the run as historical workflow evidence, not as proof for a later commit.
+
+### Latest verified Stage 05.1 close-out CI
+
+GitHub Actions run [47026750777](https://github.com/raynottt/shiori/actions/runs/47026750777) is a pull-request run associated with PR #3 head `a7afa5c9c6db5059aed5f68c770f75283ff7aff0`. At the time of the run, this was the live PR #3 head. Both validation jobs completed successfully on Windows x64/MSVC:
 
 | Command / check | Stable Rust 1.100.1 | Rust 1.95.0 |
 |---|---:|---:|
+| `git diff --check` | PASS | not duplicated |
 | `cargo fmt --all -- --check` | PASS (blocking) | covered by stable formatting job |
 | `cargo check --all-targets --locked` | PASS | PASS |
 | `cargo test --all-targets --locked` | PASS — 26 unit + 3 integration | PASS — 26 unit + 3 integration |
@@ -163,15 +170,13 @@ GitHub Actions run [47025534079](https://github.com/raynottt/shiori/actions/runs
 | `cargo tree -e features --locked` | PASS | not duplicated |
 | Explicit active-tree guard for `wgpu` / `egui-wgpu` | PASS | not duplicated |
 
-Compiler versions from the logs:
+Compiler versions recorded in the run logs:
 - Stable: rustc 1.100.1 (20ddd0171 2026-11-25); cargo 1.100.1 (3acc79c0c 2026-11-05).
 - Declared MSRV: rustc 1.95.0 (59807616e 2026-04-14); cargo 1.95.0 (f2d3ce0bd 2026-03-21).
 
-The lockfile was generated using `cargo +1.95.0 generate-lockfile`, committed, and then consumed by the checks with `--locked`. `cargo fmt --all` and the exact blocking `cargo fmt --all -- --check` both ran successfully. The bootstrap commit also passed `git diff --check`.
+The stable job log records `eframe feature "glow"` and `rusqlite feature "bundled"`. The active-tree guard passed with no active `wgpu` or `egui-wgpu` entry. The same logs record downloads of optional package archives including `wgpu 30.0.2` and `egui-wgpu 0.37.0`; downloaded/cache presence is not evidence of active feature selection.
 
-The uploaded feature-graph artifact from run 47025534079 was inspected directly. It contains `eframe feature "glow"` and `rusqlite feature "bundled"`; there are zero active feature-tree matches for `wgpu v[0-9]` or `egui-wgpu v[0-9]`. The Cargo log also records downloads of optional archives `wgpu 30.0.2` and `egui-wgpu 0.37.0`; downloaded/cache presence is not conflated with active feature selection.
-
-The close-out source commit modifies only Cargo.lock and rustfmt whitespace/layout in Rust files; database behavior, Cargo.toml dependency pins, SQL migrations and schema were not changed. Documentation/workflow close-out changes are subsequent to this code-validation head and are covered by the pull-request workflow.
+The lockfile was generated with `cargo +1.95.0 generate-lockfile` in commit `ca3dd31f59ea8eecb24cb1ccea5f23af01fcce93`, then consumed by the locked validation. The 47026750777 run validates the PR #3 head stated above; it does not validate commits created after that head.
 
 ## 14. Remaining limitations
 
@@ -188,11 +193,17 @@ The following are deliberately not claimed by this work:
 - Measured performance, memory use or startup/idle budgets.
 - A separately recorded runtime SQLite version string beyond the connection diagnostics API and tests.
 
-These items do not change SQLite semantics and were outside this repository-hygiene close-out. Stage 06 storage features remain unimplemented.
+These items do not change SQLite semantics and were outside this repository-hygiene close-out. Stage 06 is not merged or accepted. A separate implementation is under review in PR #4; PR #3 does not validate that implementation.
 
 ## 15. Roadmap confirmation
 
-The implementation is limited to Stage 05 — SQLite Data Layer. `docs/ROADMAP.md` was not edited. Stage 06 — Local Storage Engine remains unimplemented and should not begin until Stage 05 review and its remaining repository hygiene items are complete.
+The original Stage 05 implementation report was created during Stage 05. Stage 05.1 subsequently reconciled this report and updated both `docs/DEPENDENCY_AUDIT.md` and `docs/ROADMAP.md`. Those three documentation updates are included in PR #3, `chore: close out Stage 05 technical debt`, which remains a separate open, unmerged pull request.
+
+The Stage 05 implementation itself was already merged to `main` through PR #2 at merge commit `85aa172c3641ac0a24a1c2d997918dd2187a252f`. Stage 05.1 is a post-merge technical-debt close-out; it does not re-implement Stage 05 and does not implement Stage 06.
+
+The roadmap retains the approved 12-stage structure. Stage 06 remains planned/not accepted until its implementation is reviewed, validated, and merged. A separate Stage 06 implementation is currently proposed in open, unmerged PR #4 on `stage-06-local-storage-engine`; its presence does not make Stage 06 complete and is not validated by this Stage 05.1 report.
+
+The Stage 06 implementation specification is being submitted separately as [PR #5 — Stage 06 local storage implementation prompt](https://github.com/raynottt/shiori/pull/5), at `docs/prompts/06-local-storage-engine.md`. It is a documentation artifact and has not been executed.
 
 ## 16. Git publication
 
@@ -200,6 +211,9 @@ The implementation is limited to Stage 05 — SQLite Data Layer. `docs/ROADMAP.m
 - Stage 05 merge commit: `85aa172c3641ac0a24a1c2d997918dd2187a252f`.
 - Stage 05.1 baseline: `main` at `876a84f033e454965939a6d7db8c8f5b4c086227`.
 - Stage 05.1 branch: `chore/stage-05-tech-debt`.
-- Validated Rust/lockfile source head: `ca3dd31f59ea8eecb24cb1ccea5f23af01fcce93`.
-- The close-out is submitted as a separate pull request targeting `main`; it is not merged by this task.
-- `main` is unchanged by Stage 05.1.
+- Cargo.lock generation/rustfmt commit in the PR #3 history: `ca3dd31f59ea8eecb24cb1ccea5f23af01fcce93`.
+- Latest pre-correction PR #3 validation head: `a7afa5c9c6db5059aed5f68c770f75283ff7aff0`, associated with run `47026750777`.
+- PR #3 branch: `chore/stage-05-tech-debt`; open and unmerged at the time of this audit.
+- The separate Stage 06 implementation PR #4 is open and unmerged on `stage-06-local-storage-engine`; this Stage 05.1 close-out does not modify it.
+- Prompt 06 is stored on `docs/stage-06-implementation-prompt` and submitted in separate documentation PR #5; it was authored but not executed.
+- The Stage 05.1 close-out remains a separate pull request targeting `main`. No pull request was merged and no direct update to `main` was made by this task.
