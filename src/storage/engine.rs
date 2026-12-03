@@ -177,6 +177,22 @@ impl StorageEngine {
         self.import_file_inner(source, target, cancellation, &mut progress, None)
     }
 
+    #[cfg(test)]
+    pub(super) fn import_with_failure_injection<F>(
+        &mut self,
+        source: &Path,
+        target: Option<AssetTarget>,
+        cancellation: &AtomicBool,
+        progress: F,
+        failpoint: ImportFailPoint,
+    ) -> Result<ImportResult, StorageError>
+    where
+        F: FnMut(ImportProgress),
+    {
+        let mut progress = progress;
+        self.import_file_inner(source, target, cancellation, &mut progress, Some(failpoint))
+    }
+
     fn import_file_inner<F>(
         &mut self,
         source: &Path,
@@ -369,7 +385,7 @@ impl StorageEngine {
 
         match fs::symlink_metadata(&canonical) {
             Ok(_) => {
-                let (hash, size) = hash_existing_file(&root, &canonical, |bytes| {
+                let (hash, size) = hash_existing_file_cancellable(&root, &canonical, cancellation, |bytes| {
                     progress(ImportProgress {
                         job_id: job_id.to_owned(),
                         phase: ImportPhase::Verifying,
@@ -415,7 +431,7 @@ impl StorageEngine {
                     }
                 }
 
-                let (hash, size) = hash_existing_file(root, &canonical, |_| {})?;
+                let (hash, size) = hash_existing_file_cancellable(root, &canonical, cancellation, |_| {})?;
                 if size != asset.byte_size || hash != asset.content_hash {
                     self.database
                         .storage()
@@ -815,7 +831,7 @@ impl StorageEngine {
         ) {
             Ok(value) => value,
             Err(error) => {
-                let _ = self.database.storage().update_relocation_state(&encode_json_string("needs_recovery"));
+                self.database.storage().update_relocation_state(&encode_json_string("needs_recovery"))?;
                 return Err(error);
             }
         };
@@ -1008,6 +1024,7 @@ impl StorageEngine {
             }
             match self.copy_assets_for_relocation(active_root, &target, &id, cancellation, progress) {
                 Ok(value) => value,
+                Err(StorageError::Cancelled) => return Err(StorageError::Cancelled),
                 Err(error) => {
                     report.pending_recovery.push(format!("relocation {id}: {error}"));
                     return Ok(());
@@ -1089,6 +1106,7 @@ impl StorageEngine {
                 }
                 match self.move_pending_delete_to_trash(root, &asset, Some(cancellation)) {
                     Ok(()) => report.recovered_deletions += 1,
+                    Err(StorageError::Cancelled) => return Err(StorageError::Cancelled),
                     Err(error) => report.warnings.push(format!(
                         "pending-delete asset {} remains preserved: {error}",
                         asset.id.get()
@@ -1153,7 +1171,7 @@ impl StorageEngine {
         // A verified trash hard link now preserves the bytes. Removing only the derived canonical
         // path cannot affect other links; the database row remains pending_delete for auditability.
         if fs::symlink_metadata(&source).is_ok() {
-            let (hash, size) = hash_existing_file(root, &source, |_| {})?;
+            let (hash, size) = hash_existing_file_cancellable(root, &source, cancellation, |_| {})?;
             if hash != asset.content_hash || size != asset.byte_size {
                 return Err(StorageError::CorruptExistingObject(source));
             }
