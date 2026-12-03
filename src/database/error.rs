@@ -40,16 +40,29 @@ pub enum DatabaseError {
 impl DatabaseError {
     pub(crate) fn from_sqlite(source: SqliteError) -> Self {
         match &source {
-            SqliteError::SqliteFailure(failure, _) => match failure.code {
+            SqliteError::SqliteFailure(failure, message) => match failure.code {
                 ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked => Self::Busy(source),
                 ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase => Self::Corrupt(source),
                 ErrorCode::ConstraintViolation => {
+                    // SQLite reports ON DELETE/UPDATE RESTRICT through its internal
+                    // trigger machinery. That path uses SQLITE_CONSTRAINT_TRIGGER
+                    // (1811), but preserves the canonical FK error message. Do not
+                    // classify arbitrary application-trigger failures as foreign keys.
+                    let restrict_foreign_key = failure.extended_code
+                        == rusqlite::ffi::SQLITE_CONSTRAINT_TRIGGER
+                        && message.as_deref().is_some_and(|message| {
+                            message.eq_ignore_ascii_case("FOREIGN KEY constraint failed")
+                        });
+
                     let kind = match failure.extended_code {
                         rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY => ConstraintKind::ForeignKey,
                         rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE => ConstraintKind::Unique,
                         rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY => ConstraintKind::PrimaryKey,
                         rusqlite::ffi::SQLITE_CONSTRAINT_CHECK => ConstraintKind::Check,
                         rusqlite::ffi::SQLITE_CONSTRAINT_NOTNULL => ConstraintKind::NotNull,
+                        rusqlite::ffi::SQLITE_CONSTRAINT_TRIGGER if restrict_foreign_key => {
+                            ConstraintKind::ForeignKey
+                        }
                         _ => ConstraintKind::Other,
                     };
                     Self::Constraint { kind, source }
