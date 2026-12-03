@@ -357,7 +357,7 @@ fn process_command(
                     }
                 })
                 .map(StorageOutcome::Imported)
-        },
+        }
         StorageCommand::Verify { asset_id, .. } => {
             if cancellation.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
                 Err(StorageError::Cancelled)

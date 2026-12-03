@@ -459,12 +459,8 @@ impl StorageEngine {
                 match fs::hard_link(stage, &canonical) {
                     Ok(()) => {}
                     Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {
-                        let (hash, size) = hash_existing_file_cancellable(
-                            root,
-                            &canonical,
-                            cancellation,
-                            |_| {},
-                        )?;
+                        let (hash, size) =
+                            hash_existing_file_cancellable(root, &canonical, cancellation, |_| {})?;
                         if size != asset.byte_size || hash != asset.content_hash {
                             self.database
                                 .storage()

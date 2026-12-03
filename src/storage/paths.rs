@@ -185,7 +185,6 @@ impl StorageRoot {
         }
         Ok(metadata)
     }
-
 }
 
 pub(super) fn validate_user_root_path(path: &Path) -> Result<(), StorageError> {
