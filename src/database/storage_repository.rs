@@ -760,6 +760,29 @@ impl<'connection> StorageRepository<'connection> {
         Ok(true)
     }
 
+    /// Rebinds an unavailable configured root only if the persisted value has not changed.
+    /// The caller must validate the target filesystem before invoking this method.
+    pub fn restore_storage_root_json(
+        &self,
+        expected_root_json: &str,
+        replacement_root_json: &str,
+    ) -> Result<bool, DatabaseError> {
+        let tx = self.connection.unchecked_transaction()?;
+        let current: Option<String> = tx
+            .query_row(
+                "SELECT value_json FROM settings WHERE setting_key = ?1",
+                [SETTING_ROOT],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if current.as_deref() != Some(expected_root_json) {
+            return Ok(false);
+        }
+        upsert_setting(&tx, SETTING_ROOT, replacement_root_json)?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     pub fn relocation_journal(&self) -> Result<Option<RelocationJournal>, DatabaseError> {
         let id = self.setting_value(SETTING_RELOCATION_ID)?;
         let source = self.setting_value(SETTING_RELOCATION_SOURCE)?;
