@@ -481,6 +481,26 @@ fn trash_is_recoverable_and_reference_checked() {
 }
 
 #[test]
+fn trash_reports_missing_object_and_keeps_database_state_explicit() {
+    let temp = TempDirectory::new();
+    let source = temp.path().join("missing-before-trash.bin");
+    fs::write(&source, b"the object will disappear before trash").expect("write source");
+    let mut engine = engine_at(&temp);
+    let imported = import(&mut engine, &source);
+    let root = engine.configured_root().expect("root").to_path_buf();
+    let canonical = root.join(&imported.asset.relative_path);
+    fs::remove_file(&canonical).expect("simulate external object loss");
+
+    let result = engine.trash_asset(imported.asset.id, &AtomicBool::new(false));
+    assert!(matches!(result, Err(super::StorageError::AssetObjectMissing(_))));
+    let metadata = engine.database_for_tests_asset(imported.asset.id).expect("retained asset metadata");
+    assert_eq!(metadata.state, crate::database::StoredAssetState::Missing);
+    assert!(!canonical.exists());
+    let trash = root.join(".shiori").join("trash");
+    assert_eq!(fs::read_dir(trash).expect("inspect trash").count(), 0);
+}
+
+#[test]
 fn storage_worker_executes_filesystem_work_off_the_calling_thread() {
     let temp = TempDirectory::new();
     let source = temp.path().join("worker.bin");
