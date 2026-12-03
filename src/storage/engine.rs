@@ -178,6 +178,11 @@ impl StorageEngine {
     }
 
     #[cfg(test)]
+    pub(super) fn database_for_tests_reference_count(&self, asset_id: AssetId) -> u64 {
+        self.database.storage().asset_reference_count(asset_id).expect("read test asset reference count")
+    }
+
+    #[cfg(test)]
     pub(super) fn import_with_failure_injection<F>(
         &mut self,
         source: &Path,
